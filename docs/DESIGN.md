@@ -13,7 +13,8 @@ If you change a decision, update this file and its Decisions log in the same com
 
 A multi-tenant exam-prep platform for Moroccan nursing exam trainings ("formations").
 A trainer runs a formation with about 100 students. They share course documents and multiple-choice
-tests (QCM). Students answer and are graded against the trainer's answer key.
+tests (QCM). The app extracts the questions from the QCM PDF; students answer each question in the
+app (its text and checkboxes), and are graded against the trainer's answer key.
 
 One formation = one tenant. The UI is in French; it says "Formation" and "Test".
 The code says `tenant` and `Exam`.
@@ -35,8 +36,11 @@ The code says `tenant` and `Exam`.
 | Manage students and assistants (create, login link, reset password, remove) | | ✓ | | |
 | Upload / delete course documents | | ✓ | ✓ | |
 | Read course documents, ask the Q&A | | ✓ | ✓ | ✓ |
-| Upload / replace / delete an exam and its correction; enter, publish and edit the key | | ✓ | ✓ | |
-| See submissions (scores, error rate per question, CSV) | | ✓ | ✓ | own only |
+| Upload / delete an exam and its correction | | ✓ | ✓ | |
+| Review and edit the extracted questions, re-run the extraction, publish the exam | | ✓ | ✓ | |
+| Enter, publish and edit the answer key (incl. cancelling a question) | | ✓ | ✓ | |
+| See exams | | all | all | PUBLISHED only |
+| See submissions (scores, error rate per question with its text, CSV) | | ✓ | ✓ | own only |
 | Take an exam (submission), practice | | | | ✓ |
 | See practice attempts | | | | own only |
 | See the answer key and open the correction document | | ✓ (always) | ✓ (always) | once own submission is GRADED |
@@ -54,19 +58,24 @@ The code says `tenant` and `Exam`.
 
 ## 3. Product rules
 
-1. The trainer (or an assistant) uploads an exam: a QCM file (PDF/DOCX), the number of questions,
-   and the number of options (default 5, A–E). Students can take it immediately, and it stays available.
-   The exam screen shows the QCM PDF next to the answer grid, on phones too (rendered in the page with
-   react-pdf, because Android Chrome does not render PDFs in an iframe).
+1. The trainer (or an assistant) uploads an exam: a title and the QCM as a **PDF** (a Word file is
+   exported to PDF; DOCX parsing and OCR come later). The app **extracts the questions** in the
+   background (§4.1): the exam is `EXTRACTING`, then `DRAFT`, or `EXTRACTION_FAILED` with a readable
+   reason. The trainer **reviews** the questions next to the original PDF, edits them if needed, and
+   **publishes** the exam (§4.2). **Students only see `PUBLISHED` exams**; a published exam stays
+   available.
 2. **Submission** = a student's FIRST attempt at an exam. Exactly one per student per exam.
-   The student ticks answers on a grid (several options allowed per question). Every change autosaves.
-   "Grade me" stays disabled until the answer key is published.
+   The student answers **each question as rendered in the app**: its context (a shared case), its
+   stem, and one checkbox per option, lettered A, B, C… in order (several options allowed per
+   question). Every change autosaves. "Grade me" stays disabled until the answer key is published.
+   The original PDF stays one tap away ("Voir le sujet original").
 3. Later, the trainer or an assistant uploads the correction document and enters the answer key per
-   question. Any question can be marked cancelled. A student sees the key **only once it is published
-   AND their own submission is GRADED** (otherwise they could copy the key into their official submission).
-4. "Grade me" on a submission grades it, freezes it (no more edits), shows the student's answers vs the
-   key, and unlocks the correction document for that student. The submission score is the student's
-   official score.
+   question, on the same question cards. Any question can be marked cancelled. A student sees the key
+   **only once it is published AND their own submission is GRADED** (otherwise they could copy the
+   key into their official submission).
+4. "Grade me" on a submission grades it, freezes it (no more edits), shows every question with the
+   student's choices and the correct ones highlighted, and unlocks the correction document for that
+   student. The submission score is the student's official score.
 5. **PracticeAttempt** = unlimited retakes, available only once the student's submission is GRADED.
    Each attempt starts blank, autosaves, and is graded with "Grade me". Only the student sees their
    practice attempts; the trainer never does.
@@ -78,13 +87,16 @@ The code says `tenant` and `Exam`.
    attempt of that exam is re-graded automatically.
 8. The trainer and assistants see submissions only: score per student, "in progress" (started, not
    graded, no score) or "not attempted"; the error rate per question, computed over GRADED
-   submissions only; and a CSV export.
+   submissions only and **shown with the question's text**; and a CSV export.
 9. OWNER and ASSISTANT can always open the correction document. A student can open it only once
    their submission is graded.
-10. Changing an exam once students have started:
-    - the QCM file can be replaced until the first submission exists;
-    - `question_count` and `option_count` are locked once any submission exists;
-    - publishing the key is one-way (no unpublish). The key itself stays editable (rule 7).
+10. Changing an exam:
+    - before publishing: everything (questions, QCM file, re-run the extraction);
+    - after publishing, until the first submission exists: the questions can still be edited by hand;
+    - **once any submission exists, the questions (and the QCM file) are locked**. A wrong question
+      is then handled by **cancelling it in the key** (rule 7 re-grades);
+    - publishing the exam and publishing the key are one-way (no unpublish). The key itself stays
+      editable (rule 7).
 11. AI-generated QCMs come later.
 
 ## 4. Domain model (to implement in the next task)
@@ -92,12 +104,18 @@ The code says `tenant` and `Exam`.
 Naming:
 - The entity is `Exam`, not `Test`, to avoid clashing with JUnit's `@Test`. The UI can still say "Test".
 - Option sets are stored as **sorted letter strings** (`"AC"`), so exact-match grading is plain string
-  equality. Normalise on every write: uppercase, remove duplicates, sort, reject letters beyond
-  `option_count`. A missing key or `""` means blank.
+  equality. Normalise on every write: uppercase, remove duplicates, sort, **reject letters beyond that
+  question's number of options** (`options.size()`: A–D for 4 options, A–E for 5…). A missing key or
+  `""` means blank.
 
 ```
-Exam(id, tenant_id, title, qcm_file_id, question_count, option_count = 5,
-     correction_file_id?, key_published_at?, created_by, created_at)
+Exam(id, tenant_id, title, qcm_file_id, status, extraction_error?,
+     correction_file_id?, published_at?, key_published_at?, created_by, created_at)
+  status: EXTRACTING | DRAFT | EXTRACTION_FAILED | PUBLISHED
+  question_count = number of ExamQuestions (computed, not stored)
+
+ExamQuestion(exam_id, question_no, context?, stem, options jsonb ["texte A", "texte B", …])
+  PK (exam_id, question_no)
 
 AnswerKey(exam_id, question_no, correct_options "AC", cancelled boolean)
   PK (exam_id, question_no)
@@ -113,8 +131,13 @@ PracticeAttempt(id, tenant_id, exam_id, student_id, answers jsonb,
 
 Column notes (types follow the existing codebase, see §5.5):
 - `id`, `tenant_id`, `exam_id`, `student_id`, `created_by`, `*_file_id`: varchar UUID strings, like every id today.
-- `question_count > 0`. `option_count` defaults to 5. `question_no` runs from 1 to `question_count`.
-- `correct_options`: at least one letter, unless `cancelled = true`.
+- There is no `option_count` any more: each question has its own `options` (2 to 6, usually 4 or 5),
+  lettered A, B, C… by their order.
+- `question_no` runs from 1 to `question_count` with no gaps. `ExamQuestion` and `AnswerKey` share it:
+  when questions are added, deleted or reordered (only before the first submission), the key rows are
+  renumbered with them, in the same transaction.
+- `correct_options`: at least one letter, within that question's options, unless `cancelled = true`.
+  Publishing the key requires a row for every question.
 - `score` and `total` are null while `status = IN_PROGRESS`.
 - `qcm_file_id` points to a `files` row of kind `QCM`, and `correction_file_id` to one of kind `CORRECTION` (§5.2).
 - Partial unique index (raw SQL in a Flyway migration; JPA annotations cannot express it):
@@ -135,7 +158,48 @@ Code shape:
   same transaction. IN_PROGRESS attempts are not touched; they are graded with the current key later.
 - `qcm_file_id` and `correction_file_id` reference the existing file entity (§5.2), so the upload
   pipeline is reused.
-- Every new table follows the tenant-isolation pattern (§5.1).
+- Every new table follows the tenant-isolation pattern (§5.1). `exam_question` and `answer_key` have no
+  `tenant_id`: they are reached only through an `Exam` loaded with the tenant filter.
+
+### 4.1 Question extraction (async, like ingestion)
+
+1. **Text:** PDFBox reads the QCM PDF directly (never from RAG chunks; QCM files are still never
+   embedded).
+2. **Scanned PDF:** if the PDF has almost no text, the exam fails with
+   "PDF scanné non pris en charge : exportez le fichier Word en PDF". OCR comes later.
+3. **Structure:** the existing Spring AI chat model (`gpt-4o-mini`) turns the text into JSON with a
+   strict schema (structured output):
+   `[{ "no": 1, "context": "optional case text shared by several questions", "stem": "...", "options": ["...", "..."] }]`
+   - the source wording is kept **exactly**: no rephrasing, no corrections;
+   - options are lettered by their order (A, B, C…); their number can differ between questions.
+4. **Never any answer in the output.** The model is told so, but that is not enough (the prototype
+   kept "(bonne réponse)" on an option). So it is also enforced in code: answer lines
+   ("Réponse : …", "Corrigé : …") are removed from the text **before** it reaches the model, and known
+   answer marks ("(bonne réponse)", "✓", trailing "*"…) are stripped from the output. Whatever was
+   removed is shown on the review screen.
+5. **Validation:** numbering 1..n with no gaps, 2–6 options per question, a non-empty stem. Invalid
+   output is retried once; still invalid → `EXTRACTION_FAILED` with a readable reason (in French).
+   Text that cannot be found word for word in the source is not a failure: it is flagged on the review
+   screen.
+
+### 4.2 Review and publishing
+
+- OWNER / ASSISTANT review screen: the extracted questions next to the original PDF (react-pdf).
+  They can edit the stem, the context and the options; add or remove an option; add, delete or
+  reorder a question; re-run the extraction (while the exam is not published); then
+  **"Publier le test"**.
+- Publishing needs at least one question, and every question valid (as in §4.1.5). The answer key
+  can be entered before or after publishing.
+
+### 4.3 Screens (mobile first, 360 px wide)
+
+- **Student exam screen:** one card per question (context, stem, checkboxes A, B…), several answers
+  allowed; a sticky progress bar ("12/30 répondues"); a question navigator; a
+  "Voir le sujet original" link to the PDF.
+- **Key entry:** the same question cards; the trainer ticks the correct options and can mark a
+  question cancelled.
+- **Result view:** every question with the student's choices and the correct ones highlighted.
+- **Trainer results:** score per student, and the error rate per question shown with the question text.
 
 ## 5. Fit with the codebase
 
@@ -187,7 +251,8 @@ bytes) → for `COURSE` files only, `@Async IngestionService.ingest` (PDFBox tex
 500 words with a 100-word overlap → OpenAI embeddings → `document_chunks`).
 
 **Only COURSE files are ingested.** QCM and CORRECTION files are stored (`files` + `file_contents`)
-but never chunked or embedded, so their content can never reach the Q&A. The document list and the
+but never chunked or embedded, so their content can never reach the Q&A. A QCM's text is read directly with PDFBox
+for the question extraction (§4.1), never through the RAG chunks. The document list and the
 Q&A show COURSE files only. QCM and CORRECTION files are reached through their exam, and file download
 checks rule 9 for CORRECTION files.
 
@@ -305,3 +370,29 @@ How the permissions in §2 are enforced:
 - D-28. A STUDENT never gets a CORRECTION file from the generic file endpoint. Rule 9 (the correction
   after their own graded submission) will be served through the exam endpoints.
 - D-29. File bytes are stored as `bytea` (`file_contents.data`), not as PostgreSQL large objects.
+
+### 2026-11-22 — design change: questions extracted from the QCM (owner's decision)
+- D-30. Students no longer answer on a bare A–E grid next to the PDF. The app extracts the questions
+  from the QCM PDF (§4.1) and students answer each question rendered in the UI (context, stem,
+  checkboxes). **Replaces the screen part of D-23** (react-pdf stays, for the review screen and
+  "Voir le sujet original").
+- D-31. Extraction: PDFBox text (never the RAG chunks), then `gpt-4o-mini` with structured JSON
+  output; wording kept exactly; options lettered by order, their number per question (2–6);
+  validated (1..n, 2–6 options, non-empty stem), retried once, else `EXTRACTION_FAILED` with a
+  readable reason; a scan fails with "PDF scanné non pris en charge : exportez le fichier Word en
+  PDF" (OCR later).
+- D-32. Answers never reach the output, enforced in code as well as in the prompt: answer lines are
+  removed before the model, answer marks stripped after it. (Prototype run 2026-11-22: the model
+  alone kept "(bonne réponse)" on an option.)
+- D-33. Exam status `EXTRACTING → DRAFT (or EXTRACTION_FAILED) → PUBLISHED`; students see PUBLISHED
+  exams only, which replaces "available immediately" (rule 1). Publishing is one-way.
+- D-34. `ExamQuestion(exam_id, question_no, context?, stem, options jsonb)`. `Exam.option_count` is
+  removed; normalisation rejects letters beyond the question's own options. `question_count` is
+  computed (number of questions), not stored. AnswerKey, Submission, PracticeAttempt and grading are
+  unchanged (`{"1":"AC"}`).
+- D-35. Questions are editable before publishing, and by hand after it until the first submission;
+  then locked, and a wrong question is cancelled in the key. **Replaces D-17** (no `option_count`;
+  re-running the extraction only before publishing). Key rows move with their question when
+  questions are reordered or deleted.
+- D-36. Trainer results show the error rate per question with the question's text; the result view
+  shows every question with the student's choices and the correct ones.

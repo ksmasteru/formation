@@ -16,3 +16,6 @@ __pycache__/
 .idea/
 *.log
 .claude/settings.local.json
+
+# real trainer QCM files, for local manual checks only: never committed
+local-samples/

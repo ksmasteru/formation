@@ -11,6 +11,7 @@ Decisions log) in the same commit.
 - [docs/DESIGN.md](docs/DESIGN.md): target product, domain model, fit with the codebase, decisions
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the code as it is (services, endpoints, security, data)
 - [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md): how it was stripped down from DocuMind, and what is still pending
+- [docs/EXAM_PLAN.md](docs/EXAM_PLAN.md): the plan of the exam task (extracted questions, submissions, practice)
 
 ## Stack
 
