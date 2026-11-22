@@ -3,8 +3,11 @@ FROM node:22-alpine AS build
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install
+# the lockfile too, and npm ci: the image's node_modules is exactly what the lockfile says. In
+# development the compose front_end volume is first filled from it, and its `npm install` then has
+# nothing to reconcile (an install without the lockfile made npm fail on optional packages)
+COPY package.json package-lock.json ./
+RUN npm ci
 
 COPY . .
 
