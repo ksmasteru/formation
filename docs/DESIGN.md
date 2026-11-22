@@ -313,6 +313,16 @@ How the permissions in §2 are enforced:
 | PC-5 | `ddl-auto=update` cannot express the partial unique index or CHECK constraints. | Flyway baseline, `ddl-auto=validate`. |
 | PC-6 | Role names differed (`ADMIN`, `MANAGER`, `USER` + 9 workshop roles). | The four design roles. |
 
+### 6.1 Proposed after the first real QCM (2026-11-22, awaiting approval)
+
+Found by running the extraction prototype on a real 9-page trainer QCM (EXAM_PLAN.md §1):
+
+| # | Found | Proposal |
+|---|---|---|
+| P-E7 | The file skips question 15; the "numbering 1..n with no gaps" rule (§4.1.5) rejected the whole file. | The app numbers questions by order and keeps the printed number (`exam_question.source_no`) for the trainer; printed gaps or duplicates are review warnings. |
+| P-E8 | The answers are marked in the PDF itself (yellow highlights). Showing the uploaded QCM to students ("Voir le sujet original", §4.3) would show them every answer. | Students see the uploaded QCM PDF only after their own submission is GRADED, unless the trainer declares at upload that the file contains no answers. |
+| P-E9 | The highlights are the trainer's key. | Optional: suggest the key from the highlighted options on the key screen; the trainer confirms. |
+
 ## 7. Decisions log
 
 ### 2026-11-22 — from the product brief

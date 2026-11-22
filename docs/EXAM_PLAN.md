@@ -43,9 +43,29 @@ found in the project. Put the PDFs there and tell me; I run the same extraction 
 
 | File | Pages | Questions expected | Found | Options correct | Answer leaked into the output | Text not verbatim | Notes |
 |---|---|---|---|---|---|---|---|
-| *(pending: no file yet)* | | | | | | | |
+| Sample 1: a 9-page QCM on the SISNI law, 20.11.2026, received in the chat (run on its text layer, not yet through PDFBox: the file is not in `local-samples/`) | 9 | 25 (printed 1–26, **no 15**) | 25 | 100 of 101: 4 per question as printed, but a stray fifth line in printed Q26 (a second "D.") was **dropped silently** by the model | none in the text. **The answers are yellow highlights**: invisible to text extraction, visible in the PDF | none | the 1..n rule **failed the file** (2 attempts) because of the printed gap; numbering by order fixed it. The section title "1. Loi n° 52.26 …" was correctly not taken as a question. 37 s, 2.7k tokens in / 2.3k out |
 
 Expected counts come from you or from reading the PDF; nothing from these files is copied into the repo.
+
+### 1.1 What sample 1 changes (proposed: awaiting your decision, see DESIGN.md §6.1)
+
+- **E-7. Numbering by order.** Real files skip numbers. The app numbers questions 1..n by their order
+  and keeps the printed number (`source_no`, shown on the review and key screens: "Q15 (n° 16 du
+  sujet)"). A gap or a duplicate in the printed numbers becomes a review warning, not a failure.
+- **E-8. The original PDF is the answer sheet.** Trainers mark the answers in the file itself
+  (highlights; sample 1 also uses red text for emphasis). So students must not see the uploaded QCM
+  PDF before their submission is graded: "Voir le sujet original" appears only after grading (the
+  file then doubles as a correction), unless the trainer ticks "ce fichier ne contient pas les
+  réponses" at upload.
+- **E-9. Key suggested from the highlights** (optional, slice 4b). PDFBox can read the filled
+  rectangles behind the text: an option whose text sits mostly on a highlight becomes a *suggested*
+  correct option on the key screen, which the trainer confirms. Highlights in stems are ignored
+  (sample 1 highlights words in two stems). A question without any highlighted option stays empty
+  (printed Q25 in sample 1). This needs the real PDF in `local-samples/` to check.
+- **Coverage check** (not a design change, added to slice 2): every option-like line of the source
+  ("A.", "b)", …) must appear in the output; a missing one is a review warning ("Ligne du sujet non
+  reprise : Q25 (n° 26) « D. 30 novembre 2023 »"). The verbatim check alone cannot see omissions.
+  The validator also warns on a repeated option letter in the source.
 
 ## 2. Slices
 
@@ -155,10 +175,11 @@ committed (`@TransactionalEventListener(AFTER_COMMIT)`):
    strict schema `{questions: [{no, context|null, stem, options[]}]}`, parsed with Jackson.
 5. `AnswerMarkStripper` on stems and options ("(bonne réponse)", "(vrai)", "✓", "✔", trailing "*"),
    also listed for review.
-6. `QcmValidator`: 1..n with no gaps, 2–6 options, a non-empty stem. Invalid → one retry, then
+6. `QcmValidator`: 2–6 options, a non-empty stem; questions numbered by order (printed-number gaps are warnings if E-7 is approved). Invalid → one retry, then
    `EXTRACTION_FAILED` with the reason in French ("La question 7 n'a qu'une option", …).
 7. `VerbatimChecker`: each stem, option and context must appear in the source (whitespace and
-   apostrophes normalised). Misses are warnings on the review screen, not failures.
+   apostrophes normalised); `CoverageChecker`: each option line of the source must appear in the
+   output. Misses are warnings on the review screen, not failures.
 8. Saves the questions and sets DRAFT, only if `extraction_run` still matches (a re-run started
    meanwhile wins). A truncated answer (`finish_reason = length`, ≈ 150+ questions) fails with
    "Sujet trop long : découpez-le en plusieurs tests" (page batching only if the real samples need it).
