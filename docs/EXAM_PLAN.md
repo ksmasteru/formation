@@ -35,6 +35,19 @@ Conclusions built into the plan:
 - a 100-question QCM is about 8k output tokens and 1–2 minutes, so the extraction must be async with
   a status the screen polls; it costs well under a cent per exam.
 
+### 0.1 Page images: tested, not adopted (D-37)
+
+Same invented QCM with yellow highlights behind the correct options, four ways:
+
+| Method | Wording | Highlighted answers read | Cost, 2 pages |
+|---|---|---|---|
+| Text only (`gpt-4o-mini`) | exact | (not visible) | $0.0003 |
+| Images only (`gpt-4o-mini`) | **one typo** ("Sècheresse") | Q1 wrong | $0.011 |
+| Images + text (`gpt-4o-mini`) | exact | 3 of 5 wrong | $0.011 |
+| Images + text (`gpt-4o`) | exact | Q1 wrong | $0.010 |
+
+Decision: text only, then the trainer's review before publishing.
+
 ## 1. Evaluation on real QCMs (local-samples/)
 
 `local-samples/` is in `.gitignore` (never committed). **It does not exist yet**: no real QCM was
@@ -43,7 +56,7 @@ found in the project. Put the PDFs there and tell me; I run the same extraction 
 
 | File | Pages | Questions expected | Found | Options correct | Answer leaked into the output | Text not verbatim | Notes |
 |---|---|---|---|---|---|---|---|
-| Sample 1: a 9-page QCM on the SISNI law, 20.11.2026, received in the chat (run on its text layer, not yet through PDFBox: the file is not in `local-samples/`) | 9 | 25 (printed 1–26, **no 15**) | 25 | 100 of 101: 4 per question as printed, but a stray fifth line in printed Q26 (a second "D.") was **dropped silently** by the model | none in the text. **The answers are yellow highlights**: invisible to text extraction, visible in the PDF | none | the 1..n rule **failed the file** (2 attempts) because of the printed gap; numbering by order fixed it. The section title "1. Loi n° 52.26 …" was correctly not taken as a question. 37 s, 2.7k tokens in / 2.3k out |
+| Sample 1 (`local-samples/`, 9 pages, 2026-11-20), through PDFBox | 9 | 25 (printed 1–26, **no 15**) | 25 | 100 of 101: 4 per question as printed; a stray fifth line in printed Q26 (a second "D.") **dropped silently** by the model, caught by the coverage check | none in the text. **The answers are yellow highlights**: invisible to text extraction, visible in the PDF | none | the 1..n rule **failed the file** because of the printed gap; numbering by order fixed it. The section title "1. Loi n° 52.26 …" was correctly not a question. Review warnings the trainer would see: "numérotation : pas de n° 15", "ligne non reprise : n° 26 « D. 30 novembre 2023 »". 37 s, 2.7k tokens in / 2.3k out |
 
 Expected counts come from you or from reading the PDF; nothing from these files is copied into the repo.
 

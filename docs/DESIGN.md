@@ -406,3 +406,8 @@ Found by running the extraction prototype on a real 9-page trainer QCM (EXAM_PLA
   questions are reordered or deleted.
 - D-36. Trainer results show the error rate per question with the question's text; the result view
   shows every question with the student's choices and the correct ones.
+- D-37. **Text only, then a human check.** The questions come from the PDF's text layer (PDFBox);
+  page images are not sent to the model. A test (2026-11-22, invented highlighted QCM) showed images
+  add transcription errors ("Sècheresse" for "Sécheresse" after 2 pages), misread highlighted answers,
+  and cost about 37 times more. The safeguard is the trainer's review of the draft next to the
+  original PDF before "Publier le test". Scanned PDFs still fail with the §4.1 message.
