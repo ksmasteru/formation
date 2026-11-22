@@ -28,8 +28,10 @@ docker compose up -d --build    # web http://localhost:5273, API http://localhos
 ./scripts/smoke-test.sh         # end-to-end check (docs/SMOKE_TEST.md)
 ```
 
-Tests: `cd backend && ./mvnw test -Dtest='!BackendApplicationTests'` (no database needed);
-the full suite needs `docker compose up -d postgres redis` and the env shown in README.md.
+Tests: `cd backend && ./mvnw test -DexcludedGroups=db` (no database needed). The full suite
+(`./mvnw test` with `.env` sourced) also runs the `@Tag("db")` tests against the compose Postgres in
+the `formation_test` database (README.md, Tests). Don't run Maven on the Mac while the `backend`
+container is starting: they share `backend/target`.
 Frontend: `cd my-react-app && npm run lint && npm run build`.
 
 ## Rules that the code relies on

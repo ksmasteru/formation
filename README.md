@@ -60,13 +60,14 @@ Docker Compose.
 
 ```bash
 # unit and web-layer tests: no database needed
-cd backend && ./mvnw test -Dtest='!BackendApplicationTests'
+cd backend && ./mvnw test -DexcludedGroups=db
 
-# everything, including the Spring context against the compose Postgres and Redis
+# everything: the tests tagged "db" run against the compose Postgres and Redis, in a database of
+# their own (formation_test, never the dev data). Create it once:
 docker compose up -d postgres redis
-set -a; . ./.env; set +a
-cd backend && DB_HOST=localhost DB_PORT=5533 DB_NAME=formation DB_USER=formation \
-  REDIS_HOST=localhost REDIS_PORT=6479 ./mvnw test
+docker compose exec postgres psql -U formation -d formation -c "create database formation_test"
+set -a; . ./.env; set +a          # the secrets the application needs
+cd backend && ./mvnw test
 
 # frontend
 cd my-react-app && npm ci && npm run lint && npm run build

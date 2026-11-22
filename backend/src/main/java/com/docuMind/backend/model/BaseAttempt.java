@@ -1,0 +1,95 @@
+package com.docuMind.backend.model;
+
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+
+import com.docuMind.backend.model.enums.AttemptStatus;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.MappedSuperclass;
+
+// What a Submission and a PracticeAttempt share (DESIGN §4): a student's answers to one exam,
+// {"1":"AC", "2":"B"} (sorted letters, blank questions left out), graded once with GradingService.
+// IN_PROGRESS → GRADED, then frozen.
+@MappedSuperclass
+public abstract class BaseAttempt extends TenantOwned {
+
+    @Id
+    private String id;
+
+    @Column(name = "exam_id", nullable = false)
+    private String examId;
+
+    // users.id
+    @Column(name = "student_id", nullable = false)
+    private String studentId;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false)
+    private Map<String, String> answers = new HashMap<>();
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private AttemptStatus status;
+
+    // null while IN_PROGRESS
+    @Column
+    private Integer score;
+
+    @Column
+    private Integer total;
+
+    @Column(nullable = false)
+    private Instant startedAt;
+
+    @Column
+    private Instant gradedAt;
+
+    protected BaseAttempt() {} // for JPA
+
+    protected BaseAttempt(String tenantId, String examId, String studentId) {
+        this.id = UUID.randomUUID().toString();
+        setTenantId(tenantId);
+        this.examId = examId;
+        this.studentId = studentId;
+        this.status = AttemptStatus.IN_PROGRESS;
+        this.startedAt = Instant.now();
+    }
+
+    public String getId()                   { return id; }
+    public String getExamId()               { return examId; }
+    public String getStudentId()            { return studentId; }
+    public Map<String, String> getAnswers() { return answers; }
+    public AttemptStatus getStatus()        { return status; }
+    public Integer getScore()               { return score; }
+    public Integer getTotal()               { return total; }
+    public Instant getStartedAt()           { return startedAt; }
+    public Instant getGradedAt()            { return gradedAt; }
+    public boolean isGraded()               { return status == AttemptStatus.GRADED; }
+
+    // a new map each time, so Hibernate sees the change
+    public void setAnswers(Map<String, String> answers) {
+        this.answers = new HashMap<>(answers);
+    }
+
+    public void grade(int score, int total) {
+        this.status = AttemptStatus.GRADED;
+        this.score = score;
+        this.total = total;
+        this.gradedAt = Instant.now();
+    }
+
+    // the key changed after publication (rule 7): the score follows, the grading time stays
+    public void regrade(int score, int total) {
+        this.score = score;
+        this.total = total;
+    }
+}

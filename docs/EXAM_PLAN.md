@@ -78,6 +78,10 @@ see has no highlights.
 
 ### Slice 1 — backend core
 
+Progress: **1a ✅** schema (V2, checked column by column against Hibernate's DDL) and entities; the
+`db`-tagged tests now run against `formation_test`, and `contextLoads` passes against real Postgres
+for the first time. 1b core logic ☐, 1c endpoints ☐, 1d tests ☐.
+
 **1a. Migration `V2__exams.sql`** (tenant FKs as in V1):
 
 ```sql
