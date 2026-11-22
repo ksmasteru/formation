@@ -1,0 +1,44 @@
+# formation-app
+
+Multi-tenant exam-prep platform for Moroccan nursing trainings ("formations"): one formation = one
+tenant; roles SUPER_ADMIN, OWNER (trainer), ASSISTANT, STUDENT. Course documents + a RAG Q&A over
+them work today. Exams (QCM, submissions, practice, grading) are the next task.
+
+**Read [docs/DESIGN.md](docs/DESIGN.md) before building features.** It holds the product rules,
+the domain model and the decisions log. If you change a decision, update DESIGN.md (design +
+Decisions log) in the same commit.
+
+- [docs/DESIGN.md](docs/DESIGN.md): target product, domain model, fit with the codebase, decisions
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the code as it is (services, endpoints, security, data)
+- [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md): how it was stripped down from DocuMind, and what is still pending
+
+## Stack
+
+Spring Boot 3.4.5 / Java 17 (`backend/`, package `com.docuMind.backend`), Spring AI 1.0.0-M6 (OpenAI),
+PostgreSQL 16 + pgvector, Flyway (`backend/src/main/resources/db/migration`), Redis 7, React 19 +
+Vite 8 + Tailwind 4 (`my-react-app/`, UI in French), FastAPI skeleton (`analysis-service/`),
+Prometheus + Grafana. Docker Compose project `formation-app`.
+
+## Run
+
+```bash
+cp .env.example .env            # fill in NEW secrets (README.md lists them)
+docker compose up -d --build    # web http://localhost:5273, API http://localhost:8180
+./scripts/smoke-test.sh         # end-to-end check (docs/SMOKE_TEST.md)
+```
+
+Tests: `cd backend && ./mvnw test -Dtest='!BackendApplicationTests'` (no database needed);
+the full suite needs `docker compose up -d postgres redis` and the env shown in README.md.
+Frontend: `cd my-react-app && npm run lint && npm run build`.
+
+## Rules that the code relies on
+
+- **Tenant isolation:** services get the tenant only from `CurrentUser.tenantId()`, never from the
+  request or `user.getTenantId()`. Tenant-owned entities extend `TenantOwned`. Repository lookups
+  are `…AndTenantId`; native (pgvector) queries filter `tenant_id` by hand. Another formation's row → 404.
+- **Roles:** `@PreAuthorize("hasRole(...)")` on controllers. Role strings aren't compile-checked:
+  grep after any role change.
+- **Files:** only `FileKind.COURSE` files are chunked and embedded. QCM / CORRECTION files must never reach the Q&A.
+- **Schema:** Hibernate only validates (`ddl-auto=validate`). Every entity change needs a new Flyway migration.
+- **This runs next to DocuMind** on the same Docker daemon: scope docker commands to this compose
+  project, never touch `documind_*` containers or volumes, and don't touch `~/Desktop/documind`.

@@ -1,0 +1,18 @@
+# Secrets: never committed. .env.example lists the variable names.
+.env
+**/.env
+**/.env.local
+
+# Build output and dependencies
+node_modules/
+backend/target/
+my-react-app/dist/
+__pycache__/
+*.pyc
+.venv/
+
+# OS / editor / local tool settings
+.DS_Store
+.idea/
+*.log
+.claude/settings.local.json

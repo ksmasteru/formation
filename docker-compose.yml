@@ -1,0 +1,99 @@
+# Local development stack.
+# Runs next to DocuMind on the same Mac: its own project name (so containers are
+# formation-app-<service>-1 and volumes formation-app_<volume>), no fixed container
+# names, and host ports = DocuMind's + 100 (docs/REFACTOR_PLAN.md §4).
+# Inside the compose network the services keep their usual ports (backend:8080, postgres:5432).
+name: formation-app
+
+services:
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      - postgres
+      - redis
+    # secrets (JWT_SECRET, ADMIN_KEY, OPENAI_API_KEY, DB_PASSWORD): .env.example lists them
+    env_file:
+      - .env
+    # set here, not in .env, so a stale value in .env cannot point the app at another database
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: formation
+      DB_USER: formation
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      ANALYSIS_HOST: http://analysis-service:8001
+    ports:
+      - "8180:8080"
+
+  front_end:
+    build:
+      context: ./my-react-app
+      dockerfile: Dockerfile
+      # the build stage has node and npm; the final stage only has `serve` (production)
+      target: build
+    # Local development: the source is mounted below, so run the Vite dev server for live reload.
+    # npm install keeps the node_modules volume in sync with package.json
+    # (it holds Linux binaries, separate from the Mac's own node_modules).
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5273"
+    depends_on:
+      - backend
+    ports:
+      - "5273:5273"
+    volumes:
+      - ./my-react-app:/app
+      - frontend_node_modules:/app/node_modules
+
+  analysis-service:
+    build: ./analysis-service
+    ports:
+      - "8101:8001"
+
+  postgres:
+    build:
+      context: ./postgres
+      dockerfile: Dockerfile
+    environment:
+      POSTGRES_DB: formation
+      POSTGRES_USER: formation
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "5533:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6479:6379"
+    volumes:
+      - redis_data:/data
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9190:9090"
+    volumes:
+      - ./backend/prometheus.yml:/etc/prometheus/prometheus.yml
+
+  grafana:
+    image: grafana/grafana:latest
+    depends_on:
+      - prometheus
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+    ports:
+      - "3101:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+
+volumes:
+  postgres_data:
+  redis_data:
+  grafana_data:
+  frontend_node_modules:
