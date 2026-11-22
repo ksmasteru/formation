@@ -60,25 +60,19 @@ found in the project. Put the PDFs there and tell me; I run the same extraction 
 
 Expected counts come from you or from reading the PDF; nothing from these files is copied into the repo.
 
-### 1.1 What sample 1 changes (proposed: awaiting your decision, see DESIGN.md §6.1)
+### 1.1 What sample 1 changed (decided 2026-11-22: DESIGN.md D-38 to D-40)
 
-- **E-7. Numbering by order.** Real files skip numbers. The app numbers questions 1..n by their order
-  and keeps the printed number (`source_no`, shown on the review and key screens: "Q15 (n° 16 du
-  sujet)"). A gap or a duplicate in the printed numbers becomes a review warning, not a failure.
-- **E-8. The original PDF is the answer sheet.** Trainers mark the answers in the file itself
-  (highlights; sample 1 also uses red text for emphasis). So students must not see the uploaded QCM
-  PDF before their submission is graded: "Voir le sujet original" appears only after grading (the
-  file then doubles as a correction), unless the trainer ticks "ce fichier ne contient pas les
-  réponses" at upload.
-- **E-9. Key suggested from the highlights** (optional, slice 4b). PDFBox can read the filled
-  rectangles behind the text: an option whose text sits mostly on a highlight becomes a *suggested*
-  correct option on the key screen, which the trainer confirms. Highlights in stems are ignored
-  (sample 1 highlights words in two stems). A question without any highlighted option stays empty
-  (printed Q25 in sample 1). This needs the real PDF in `local-samples/` to check.
-- **Coverage check** (not a design change, added to slice 2): every option-like line of the source
-  ("A.", "b)", …) must appear in the output; a missing one is a review warning ("Ligne du sujet non
-  reprise : Q25 (n° 26) « D. 30 novembre 2023 »"). The verbatim check alone cannot see omissions.
-  The validator also warns on a repeated option letter in the source.
+Sample 1 is an **answer PDF**: the correct options are highlighted in yellow. The test PDF students
+see has no highlights.
+
+- **D-38 (was E-7).** Questions keep the PDF's order, numbered 1..n by the app; the printed number is
+  kept as `source_no`; gaps and repeats are review warnings.
+- **D-39 (was E-8).** No restriction on the test PDF; a review warning if its options carry highlights.
+- **D-40 (was E-9).** A separate upload of the answer PDF fills a draft key from the highlights
+  (PDFBox, no AI); the trainer confirms. **Prototype on sample 1: 25/25 questions right** (stem
+  highlights ignored; n° 25, without highlights, left empty; the stray second "D." of n° 26 ignored).
+- **Coverage check** (slice 2): option lines of the source missing from the output are review
+  warnings (sample 1: "ligne non reprise : n° 26 « D. 30 novembre 2023 »").
 
 ## 2. Slices
 
@@ -105,6 +99,7 @@ create index idx_exam_tenant_status on exam (tenant_id, status);
 create table exam_question (
   exam_id varchar(255) not null references exam(id) on delete cascade,
   question_no integer not null check (question_no >= 1),
+  source_no integer,                     -- the number printed in the PDF (may skip or repeat)
   context text,
   stem text not null,
   options jsonb not null check (jsonb_array_length(options) between 2 and 6),
@@ -151,7 +146,7 @@ gets 404 for an exam that isn't PUBLISHED)
 | `POST /api/v1/exams/{id}/publish` | OWNER, ASSISTANT | DRAFT → PUBLISHED; needs ≥ 1 valid question |
 | `PUT /api/v1/exams/{id}/qcm-file` | OWNER, ASSISTANT | before publishing only; re-runs the extraction (slice 2) |
 | `DELETE /api/v1/exams/{id}` | OWNER, ASSISTANT | only while no submission exists (409 otherwise) |
-| `PUT /api/v1/exams/{id}/correction` (multipart) | OWNER, ASSISTANT | the correction document (kind CORRECTION) |
+| `PUT /api/v1/exams/{id}/answer-pdf` (multipart) | OWNER, ASSISTANT | the answer PDF, stored as the correction document (kind CORRECTION). Slice 4 adds the draft key from its highlights |
 | `GET /api/v1/exams/{id}/qcm-file` | members | staff always; a student if the exam is PUBLISHED |
 | `GET /api/v1/exams/{id}/correction-file` | members | staff always; a student once their own submission is GRADED (rule 9) |
 | `GET /api/v1/exams/{id}/key` | members | staff always; a student once the key is published and their own submission is GRADED |
@@ -223,7 +218,16 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
   cancelled questions shown as such; the score; the correction document.
 - **Practice**: "S'entraîner à nouveau" opens a blank attempt; past attempts with their scores.
 
-### Slice 4 — trainer key entry, results, CSV
+### Slice 4 — answer PDF and key, results, CSV
+
+- **Key from the answer PDF** (D-40): `AnswerPdfKeyReader` collects the yellow filled shapes with a
+  `PDFGraphicsStreamEngine` and the option lines with `PDFTextStripper` (an option is highlighted when
+  most of its characters sit on yellow; stems ignored), matches the answer PDF's questions to the
+  exam's by `source_no`, then order, and writes a **draft** key (not published). The response lists
+  warnings: questions with no highlight, unmatched questions. The test PDF goes through the same
+  reader in slice 2 for the "looks like an answer PDF" warning.
+- Tests: invented answer PDFs with drawn highlights (one highlighted word in a stem, one question with
+  no highlight, one option whose letter is not highlighted).
 
 - **Key entry** (`/tests/:id/corrige`): the same cards, ticking the correct options, "Annuler la
   question"; "Publier le corrigé", with a note that published changes re-grade everyone.
@@ -270,6 +274,8 @@ Idempotent: it does nothing if the exam already exists.
    It needs a decision (§5).
 
 ## 5. To decide
+
+Decided 2026-11-22: **later** (D-41). The recommendations stay for when they come up.
 
 | # | Question | Recommendation |
 |---|---|---|

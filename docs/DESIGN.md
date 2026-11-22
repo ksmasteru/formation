@@ -58,8 +58,8 @@ The code says `tenant` and `Exam`.
 
 ## 3. Product rules
 
-1. The trainer (or an assistant) uploads an exam: a title and the QCM as a **PDF** (a Word file is
-   exported to PDF; DOCX parsing and OCR come later). The app **extracts the questions** in the
+1. The trainer (or an assistant) uploads an exam: a title and the **test PDF**, the version without
+   answers (a Word file is exported to PDF; DOCX parsing and OCR come later). The app **extracts the questions** in the
    background (§4.1): the exam is `EXTRACTING`, then `DRAFT`, or `EXTRACTION_FAILED` with a readable
    reason. The trainer **reviews** the questions next to the original PDF, edits them if needed, and
    **publishes** the exam (§4.2). **Students only see `PUBLISHED` exams**; a published exam stays
@@ -69,8 +69,10 @@ The code says `tenant` and `Exam`.
    stem, and one checkbox per option, lettered A, B, C… in order (several options allowed per
    question). Every change autosaves. "Grade me" stays disabled until the answer key is published.
    The original PDF stays one tap away ("Voir le sujet original").
-3. Later, the trainer or an assistant uploads the correction document and enters the answer key per
-   question, on the same question cards. Any question can be marked cancelled. A student sees the key
+3. Later, the trainer or an assistant uploads the **answer PDF**: the same QCM with the correct options
+   highlighted in yellow. The app reads the highlights and fills a **draft key** (§4.4); the trainer
+   checks it on the same question cards (ticks, unticks, marks a question cancelled) and publishes it.
+   The answer PDF is also the correction document (rule 9). The key can also be entered by hand. A student sees the key
    **only once it is published AND their own submission is GRADED** (otherwise they could copy the
    key into their official submission).
 4. "Grade me" on a submission grades it, freezes it (no more edits), shows every question with the
@@ -129,6 +131,9 @@ PracticeAttempt(id, tenant_id, exam_id, student_id, answers jsonb,
   at most one IN_PROGRESS per (exam_id, student_id)   -- partial unique index
 ```
 
+`ExamQuestion` also keeps `source_no`: the number printed in the PDF (may skip or repeat). The app's
+`question_no` follows the PDF's order, 1..n.
+
 Column notes (types follow the existing codebase, see §5.5):
 - `id`, `tenant_id`, `exam_id`, `student_id`, `created_by`, `*_file_id`: varchar UUID strings, like every id today.
 - There is no `option_count` any more: each question has its own `options` (2 to 6, usually 4 or 5),
@@ -177,10 +182,13 @@ Code shape:
    ("Réponse : …", "Corrigé : …") are removed from the text **before** it reaches the model, and known
    answer marks ("(bonne réponse)", "✓", trailing "*"…) are stripped from the output. Whatever was
    removed is shown on the review screen.
-5. **Validation:** numbering 1..n with no gaps, 2–6 options per question, a non-empty stem. Invalid
+5. **Validation:** questions kept in the PDF's order and numbered 1..n by the app (the printed number is
+   kept as `source_no`; a gap or a repeat in it is a review warning), 2–6 options per question, a
+   non-empty stem. Invalid
    output is retried once; still invalid → `EXTRACTION_FAILED` with a readable reason (in French).
-   Text that cannot be found word for word in the source is not a failure: it is flagged on the review
-   screen.
+   Text that cannot be found word for word in the source, and option lines of the source missing from
+   the output, are not failures: they are flagged on the review screen. Yellow highlights found on the
+   test PDF's options are flagged too ("ce fichier ressemble à un corrigé").
 
 ### 4.2 Review and publishing
 
@@ -190,6 +198,19 @@ Code shape:
   **"Publier le test"**.
 - Publishing needs at least one question, and every question valid (as in §4.1.5). The answer key
   can be entered before or after publishing.
+
+### 4.4 Key from the answer PDF
+
+- A separate upload (OWNER / ASSISTANT): the answer PDF, stored as the exam's CORRECTION file (never
+  embedded, never shown to a student before their own GRADED submission).
+- PDFBox only, no AI: the yellow filled shapes of each page are collected, and an option counts as
+  highlighted when most of its characters sit on them. Highlights in a question's text are emphasis
+  and are ignored.
+- The answer PDF's questions are matched to the exam's by their printed number, then their order;
+  a mismatch is a warning. The highlighted letters fill a **draft** key (not published). A question
+  with no highlighted option stays empty, with a warning. The trainer confirms and publishes.
+- Prototype on the real answer PDF (2026-11-22): 25/25 questions read as highlighted, stem highlights
+  ignored, the question without a highlight left empty.
 
 ### 4.3 Screens (mobile first, 360 px wide)
 
@@ -313,15 +334,10 @@ How the permissions in §2 are enforced:
 | PC-5 | `ddl-auto=update` cannot express the partial unique index or CHECK constraints. | Flyway baseline, `ddl-auto=validate`. |
 | PC-6 | Role names differed (`ADMIN`, `MANAGER`, `USER` + 9 workshop roles). | The four design roles. |
 
-### 6.1 Proposed after the first real QCM (2026-11-22, awaiting approval)
+### 6.1 After the first real QCM (2026-11-22)
 
-Found by running the extraction prototype on a real 9-page trainer QCM (EXAM_PLAN.md §1):
-
-| # | Found | Proposal |
-|---|---|---|
-| P-E7 | The file skips question 15; the "numbering 1..n with no gaps" rule (§4.1.5) rejected the whole file. | The app numbers questions by order and keeps the printed number (`exam_question.source_no`) for the trainer; printed gaps or duplicates are review warnings. |
-| P-E8 | The answers are marked in the PDF itself (yellow highlights). Showing the uploaded QCM to students ("Voir le sujet original", §4.3) would show them every answer. | Students see the uploaded QCM PDF only after their own submission is GRADED, unless the trainer declares at upload that the file contains no answers. |
-| P-E9 | The highlights are the trainer's key. | Optional: suggest the key from the highlighted options on the key screen; the trainer confirms. |
+The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sample was an answer PDF
+(the test PDF has no highlights).
 
 ## 7. Decisions log
 
@@ -411,3 +427,14 @@ Found by running the extraction prototype on a real 9-page trainer QCM (EXAM_PLA
   add transcription errors ("Sècheresse" for "Sécheresse" after 2 pages), misread highlighted answers,
   and cost about 37 times more. The safeguard is the trainer's review of the draft next to the
   original PDF before "Publier le test". Scanned PDFs still fail with the §4.1 message.
+- D-38. Questions keep the PDF's order and are numbered 1..n by the app; the printed number is kept
+  (`exam_question.source_no`) and shown next to it. Gaps or repeats in the printed numbers are review
+  warnings, not failures (the real sample skips n° 15).
+- D-39. The test PDF students open ("Voir le sujet original") is the version without answers; no
+  restriction on it. If highlights are found on its options, the review warns that it looks like an
+  answer PDF.
+- D-40. The answer key comes from a separate upload: the answer PDF with the correct options
+  highlighted in yellow (§4.4). PDFBox reads the highlights (no AI) into a draft key the trainer
+  confirms before publishing; the answer PDF is the correction document. 25/25 right on the real sample.
+- D-41. E-1 to E-6 of EXAM_PLAN.md (deleting exams and students, who publishes, long exams, figures,
+  base branch) are decided later.
