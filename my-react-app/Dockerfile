@@ -1,5 +1,5 @@
 # --- Build stage: compile the production bundle ---
-FROM node:22-alpine AS build
+FROM node:24-alpine AS build
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ RUN npm run build
 # --- Runtime stage: serve the static dist/ output, not the Vite dev server ---
 # The dev server rejects requests whose Host header isn't localhost, which is
 # what a reverse proxy sends. `serve` has no such check.
-FROM node:22-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 RUN npm install -g serve

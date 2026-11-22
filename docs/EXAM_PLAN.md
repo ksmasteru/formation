@@ -247,7 +247,7 @@ Idempotent: it does nothing if the exam already exists.
 
 ## 3. Housekeeping (small, first commits of slice 1)
 
-- **H1.** Frontend images on `node:24-alpine` (npm 11, like the Mac). The dev container's npm 10 drops
+- **H1.** ✅ Frontend images on `node:24-alpine` (npm 11, like the Mac). The dev container's npm 10 drops
   the `"peer": true` flags from `package-lock.json` at every start, so the lockfile always shows as
   modified.
 - **H2.** `.env` still holds DocuMind's secrets; slice 2 adds real OpenAI usage, so new values first
