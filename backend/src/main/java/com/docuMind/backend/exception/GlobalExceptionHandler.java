@@ -5,6 +5,10 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.bind.ServletRequestBindingException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -227,6 +231,24 @@ public class GlobalExceptionHandler {
 
 
 
+
+    // a missing form field or upload part (POST /api/v1/exams without its file, for instance)
+    @ExceptionHandler({ ServletRequestBindingException.class, MissingServletRequestPartException.class })
+    public ResponseEntity<ErrorFormat> handleMissingField(Exception ex, WebRequest request)
+    {
+        String name = ex instanceof MissingServletRequestPartException part ? part.getRequestPartName()
+            : ex instanceof MissingServletRequestParameterException param ? param.getParameterName() : null;
+        String message = name == null ? "Requête incomplète." : "Champ manquant : " + name + ".";
+        return new ResponseEntity<>(new ErrorFormat(LocalDateTime.now(), message, request.getDescription(false)),
+            HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorFormat> handleTooLarge(MaxUploadSizeExceededException ex, WebRequest request)
+    {
+        return new ResponseEntity<>(new ErrorFormat(LocalDateTime.now(), "Le fichier dépasse la taille maximale (20 Mo).",
+            request.getDescription(false)), HttpStatus.PAYLOAD_TOO_LARGE);
+    }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorFormat> handleException(

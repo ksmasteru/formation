@@ -149,6 +149,7 @@ stays UP. It will parse DOCX QCM files later.
 | `DocumentAccessTest` (web layer + real `DocumentService`) | 403 upload/delete for students, cross-tenant 404, correction hidden, only COURSE ingested, password-pending 403, SUPER_ADMIN has no documents |
 | `RefreshTokenServiceTest`, `LoginLinkServiceTest`, `RateLimiterTest`, `AskServiceTest` | rotation and reuse detection, link rules, rate limits, the citation line |
 | `AnswerNormaliserTest`, `GradingServiceTest` | answer letters, exact-match grading, cancelled questions |
+| `ExamFlowTest` (`@Tag("db")`, HTTP against `formation_test`) | the exam flow, roles, cross-tenant 404, rule 9, practice, re-grade, question locks, concurrent first saves |
 | `BackendApplicationTests.contextLoads` (`@Tag("db")`) | the whole context, Flyway and Hibernate's validation against real Postgres + Redis, database `formation_test` (README, Tests) |
 
 End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).

@@ -85,7 +85,11 @@ for the first time. **1b ✅** repositories (tenant-scoped, exam row locks for k
 (409) until E-2 is decided. **1c ✅** endpoints (`ExamController`, `AnswerKeyController`,
 `AttemptController`; services `ExamService`, `AnswerKeyService`, `AttemptService`); the generic
 `/api/v1/files` routes now give students course documents only and delete course documents only (an
-exam's PDFs are managed through the exam). 1d tests ☐.
+exam's PDFs are managed through the exam). **1d ✅** `ExamFlowTest` (`@Tag("db")`, 17 tests through HTTP
+against `formation_test`: the flow, roles, cross-tenant 404, published-only for students, key and
+answer PDF after the student's own grading, practice, the partial unique index, re-grade, key rows
+following reordered questions, questions locked, two concurrent first saves, deleting a draft); a
+missing upload part is a 400, a too-large upload a 413.
 
 **1a. Migration `V2__exams.sql`** (tenant FKs as in V1):
 
