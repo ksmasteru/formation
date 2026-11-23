@@ -205,6 +205,13 @@ committed (`@TransactionalEventListener(AFTER_COMMIT)`):
    meanwhile wins). A truncated answer (`finish_reason = length`, ≈ 150+ questions) fails with
    "Sujet trop long : découpez-le en plusieurs tests" (page batching only if the real samples need it).
 
+9. **Topic** (D-46): the schema has `topic` per question; the prompt gives the formation's existing
+   topics to reuse. Trimmed to 80 characters; never a failure.
+10. The warnings (steps 3, 5, 7, numbering gaps, highlights) are stored in `exam.extraction_warnings`
+   (jsonb list of French sentences) for the review screen.
+
+**Migration V3:** `exam_question.topic varchar(80)`, `exam.extraction_warnings jsonb`.
+
 `POST /api/v1/exams/{id}/extraction` re-runs it (DRAFT or EXTRACTION_FAILED only; replaces the
 questions and deletes any key rows, after a confirmation in the UI).
 
@@ -220,7 +227,18 @@ shows). Saves go through `PUT …/questions`, then **"Publier le test"**. The st
 (text fixture in `src/test/resources/qcm/`): parsing, validation and retry, answer-line filter, mark
 strip, verbatim check, scan detection, stale-run guard. Never a real trainer file in the repo.
 
-### Slice 3 — student UI (mobile first, 360 px)
+### Slice 3 — student tabs, report, progress (D-42 to D-44)
+
+**3a. Backend** (STUDENT, own attempts only):
+
+| Endpoint | What |
+|---|---|
+| `GET /api/v1/exams/{id}/submission/report` | the graded submission's report: per question context, stem, options, topic, given and correct letters, outcome RIGHT / WRONG / BLANK / CANCELLED (409 before grading) |
+| `GET /api/v1/practice/{attemptId}/report` | the same for a graded practice attempt |
+| `GET /api/v1/me/progress` | per published exam: the submission (status, score, total, graded at) and the graded practice attempts (count, best, last, every score in order) |
+| `POST /api/v1/practice/random` | an open attempt on a random graded exam, not the last one practised when there is a choice; 409 if no exam is graded yet |
+
+**3b. UI**, tabs in the student navigation: **Examens**, **Entraînement**, **Ma progression**.
 
 - **Tests list** (`/tests`): published exams with "à faire / en cours / corrigé (score)".
 - **Exam screen** (`/tests/:id`): one card per question (context, stem, checkboxes A…), a sticky
@@ -229,7 +247,10 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
   saved / saving indicator. "Me corriger" stays disabled until the key is published.
 - **Result view**: every question with the student's choices and the correct options highlighted;
   cancelled questions shown as such; the score; the correction document.
-- **Practice**: "S'entraîner à nouveau" opens a blank attempt; past attempts with their scores.
+- **Practice tab**: the graded exams, each with "S'entraîner" (a blank attempt) and its past scores;
+  "Au hasard" at the top.
+- **Progress tab**: one card per exam (official score, practice best / last / count, a bar trend) and
+  the overall average of the official scores.
 
 ### Slice 4 — answer PDF and key, results, CSV
 
@@ -244,8 +265,20 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
 
 - **Key entry** (`/tests/:id/corrige`): the same cards, ticking the correct options, "Annuler la
   question"; "Publier le corrigé", with a note that published changes re-grade everyone.
-- **Results** (`/tests/:id/resultats`): score per student, "en cours" or "non commencé"; the error
-  rate per question (GRADED submissions only) with the question's text, worst first.
+- **Results** (`/tests/:id/resultats`): score per student, "en cours" or "non commencé"; a student's
+  answers next to the key; the error rate per question (GRADED submissions only) with the question's
+  text, worst first.
+- **Dashboard** (`/tableau-de-bord`, D-45): per exam (participation, average, questions worst first
+  with % wrong and the most chosen wrong option) and per topic across exams.
+
+| Endpoint (OWNER, ASSISTANT) | What |
+|---|---|
+| `GET /api/v1/exams/{id}/results` | every student of the formation: status, score, total, graded at |
+| `GET /api/v1/exams/{id}/results/{studentId}` | that student's submission as a report (answers next to the key) |
+| `GET /api/v1/students/{id}/results` | one student across the published exams |
+| `GET /api/v1/exams/{id}/analytics` | graded count, student count, average; per question the % wrong, blanks, each option's share, the most chosen wrong answer |
+| `GET /api/v1/analytics` | the formation: per exam (participation, average), per topic (% wrong), the worst questions |
+| `GET /api/v1/exams/{id}/results.csv` | as below |
 - **CSV**: `GET /api/v1/exams/{id}/results.csv` (UTF-8 with BOM for Excel, `;` separator): one row
   per student (name, e-mail, status, score, total, graded at) and one column per question
   (correct / wrong / blank).

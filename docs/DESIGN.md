@@ -40,7 +40,9 @@ The code says `tenant` and `Exam`.
 | Review and edit the extracted questions, re-run the extraction, publish the exam | | ✓ | ✓ | |
 | Enter, publish and edit the answer key (incl. cancelling a question) | | ✓ | ✓ | |
 | See exams | | all | all | PUBLISHED only |
-| See submissions (scores, error rate per question with its text, CSV) | | ✓ | ✓ | own only |
+| See submissions (scores, each student's answers, error rate per question with its text, CSV) | | ✓ | ✓ | own only |
+| Dashboard: where students fail (per question, per topic) | | ✓ | ✓ | |
+| See own progress (score per exam, practice history) | | | | ✓ |
 | Take an exam (submission), practice | | | | ✓ |
 | See practice attempts | | | | own only |
 | See the answer key and open the correction document | | ✓ (always) | ✓ (always) | once own submission is GRADED |
@@ -75,12 +77,15 @@ The code says `tenant` and `Exam`.
    The answer PDF is also the correction document (rule 9). The key can also be entered by hand. A student sees the key
    **only once it is published AND their own submission is GRADED** (otherwise they could copy the
    key into their official submission).
-4. "Grade me" on a submission grades it, freezes it (no more edits), shows every question with the
-   student's choices and the correct ones highlighted, and unlocks the correction document for that
-   student. The submission score is the student's official score.
+4. "Grade me" on a submission grades it, freezes it (no more edits), shows the **report**: the score,
+   then every question with the student's choices and the correct ones, marked right, wrong, blank or
+   cancelled (a filter shows the mistakes only); it unlocks the correction document for that student.
+   The submission score is the student's official score. The exam then moves to the practice tab.
 5. **PracticeAttempt** = unlimited retakes, available only once the student's submission is GRADED.
-   Each attempt starts blank, autosaves, and is graded with "Grade me". Only the student sees their
-   practice attempts; the trainer never does.
+   Each attempt starts blank, autosaves, and is graded with "Grade me", which shows the same report.
+   The student picks the exam to practise, or taps **"Au hasard"**: the app picks one of their graded
+   exams at random (not the one just practised when there is a choice). Only the student sees their
+   practice attempts; the trainer never does, and they never count in the trainer's figures.
 6. Grading is all-or-nothing. A question is correct only if the selected options exactly match the key.
    Blank = wrong. Cancelled questions are left out.
    `score = correct count`, `total = question_count − cancelled count`.
@@ -88,8 +93,11 @@ The code says `tenant` and `Exam`.
 7. If the key changes after publication (a fix or a cancellation), every graded submission and practice
    attempt of that exam is re-graded automatically.
 8. The trainer and assistants see submissions only: score per student, "in progress" (started, not
-   graded, no score) or "not attempted"; the error rate per question, computed over GRADED
-   submissions only and **shown with the question's text**; and a CSV export.
+   graded, no score) or "not attempted"; **each student's answers** next to the key; the error rate
+   per question, computed over GRADED submissions only and **shown with the question's text** and the
+   most chosen wrong option; a CSV export. A **dashboard** shows where students fail: per exam
+   (participation, average, questions worst first: "60 % des étudiants se sont trompés") and per
+   topic across the formation's exams, so the trainer knows which lessons to reinforce.
 9. OWNER and ASSISTANT can always open the correction document. A student can open it only once
    their submission is graded.
 10. Changing an exam:
@@ -100,6 +108,11 @@ The code says `tenant` and `Exam`.
     - publishing the exam and publishing the key are one-way (no unpublish). The key itself stays
       editable (rule 7).
 11. AI-generated QCMs come later.
+12. **Student tabs:** "Examens" (published exams not graded yet: à faire, en cours, en attente du
+    corrigé, or "Me corriger" once the key is out), "Entraînement" (the exams they were graded on:
+    pick one or "Au hasard"), "Ma progression" (official score per exam, practice attempts with their
+    count, best and last score, and the trend). A published exam is assigned to every student of the
+    formation (no per-student assignment).
 
 ## 4. Domain model (to implement in the next task)
 
@@ -166,6 +179,15 @@ Code shape:
 - Every new table follows the tenant-isolation pattern (§5.1). `exam_question` and `answer_key` have no
   `tenant_id`: they are reached only through an `Exam` loaded with the tenant filter.
 
+**Topic** (`exam_question.topic`, optional, ≤ 80 characters): the area a question tests
+("Cardiologie", "Pharmacologie"…). The extraction proposes one per question, reusing the formation's
+existing topics when one fits; the trainer corrects it on the review screen. It feeds the dashboard's
+per-topic view. It is metadata, not wording: the "exact wording" rule doesn't apply to it.
+
+**Reports, progress and analytics are computed on read** from the attempts and the key; no table
+stores them. A re-grade (rule 7) therefore keeps them right with nothing else to update, and the
+sizes are small (a formation: tens of students, tens of exams).
+
 ### 4.1 Question extraction (async, like ingestion)
 
 1. **Text:** PDFBox reads the QCM PDF directly (never from RAG chunks; QCM files are still never
@@ -219,8 +241,15 @@ Code shape:
   "Voir le sujet original" link to the PDF.
 - **Key entry:** the same question cards; the trainer ticks the correct options and can mark a
   question cancelled.
-- **Result view:** every question with the student's choices and the correct ones highlighted.
-- **Trainer results:** score per student, and the error rate per question shown with the question text.
+- **Result view (report):** the score, then every question with the student's choices and the
+  correct ones highlighted, marked right / wrong / blank / cancelled; "Mes erreurs" shows the wrong
+  and blank ones only. Same view after a practice attempt.
+- **Student tabs** (bottom bar on mobile): Examens, Entraînement (exam list + "Au hasard"), Ma
+  progression (a card per exam: official score, practice best / last / count, a small bar trend).
+- **Trainer results:** score per student; a student's answers next to the key; the error rate per
+  question shown with the question text.
+- **Trainer dashboard:** per exam (participation, average, questions worst first with the % wrong
+  and the most chosen wrong option) and per topic across exams.
 
 ## 5. Fit with the codebase
 
@@ -438,3 +467,20 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   confirms before publishing; the answer PDF is the correction document. 25/25 right on the real sample.
 - D-41. E-1 to E-6 of EXAM_PLAN.md (deleting exams and students, who publishes, long exams, figures,
   base branch) are decided later.
+
+### 2026-11-23 — student tabs, reports, progress, dashboard (owner's request, no approval asked)
+- D-42. Students get three tabs: Examens, Entraînement, Ma progression (rule 12). "Assigned by the
+  tutor" means published to the formation: every student of a formation takes its published exams,
+  so there is no assignment table. Per-student or per-group assignment can come later.
+- D-43. "Grade me" (submission or practice) shows a report: every question with the student's
+  choices, the correct ones and right / wrong / blank / cancelled (rule 4). Practice is graded like
+  the exam and has the same report.
+- D-44. Practice: the student picks an exam or "Au hasard" picks one of their graded exams at
+  random, avoiding the last one practised when there is a choice (rule 5).
+- D-45. The trainer sees each student's submission answers next to the key, and a dashboard of the
+  error rate per question (with its text and the most chosen wrong option) and per topic (rule 8).
+  Official submissions only: practice stays private and never counts.
+- D-46. `exam_question.topic` (optional, ≤ 80 characters) for the per-topic view; proposed by the
+  extraction from the formation's existing topics, corrected by the trainer (migration V3).
+- D-47. Reports, progress and analytics are computed on read, not stored (§4): re-grades need no
+  extra bookkeeping, and the sizes are small. A summary table can come if a formation grows large.
