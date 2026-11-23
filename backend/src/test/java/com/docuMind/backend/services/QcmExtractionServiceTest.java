@@ -60,6 +60,7 @@ class QcmExtractionServiceTest {
         assertThat(qs.get(3).topic()).isEqualTo("Soins respiratoires");
         assertThat(outcome.warnings()).contains("Ligne de réponse retirée du sujet : « Réponse : b ».",
             "Question 4 : marque de bonne réponse retirée « (bonne réponse) ».");
+        assertThat(outcome.warnings()).noneMatch(w -> w.startsWith("Option du PDF absente"));
 
         // the answer line never reached the model; the formation's topics did
         ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);

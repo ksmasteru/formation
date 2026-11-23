@@ -125,7 +125,8 @@ public final class QcmText {
         String options = all.toString();
         for (String line : source.split("\\R")) {
             Matcher m = OPTION_LINE.matcher(line);
-            if (m.matches() && !options.contains(norm(m.group(1))))
+            // the source line still has its answer mark ("une hypoxémie (bonne réponse)"): compare without it
+            if (m.matches() && !options.contains(norm(MARK.matcher(m.group(1)).replaceFirst(""))))
                 missing.add("Option du PDF absente des questions : « " + m.group(1).strip() + " ».");
         }
         cap(warnings, missing, "options absentes");
