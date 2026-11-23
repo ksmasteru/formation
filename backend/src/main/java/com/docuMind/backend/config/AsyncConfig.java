@@ -24,6 +24,18 @@ public class AsyncConfig {
         return executor;
     }
 
+    // the question extraction of exams (QcmExtractionService): one OpenAI call of up to a minute each
+    @Bean(name = "extractionExecutor")
+    public Executor extractionExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(1);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(20);
+        executor.setThreadNamePrefix("extraction-");
+        executor.initialize();
+        return executor;
+    }
+
     // the notifications' e-mails (NotificationMailer): one thread is plenty, and a full queue drops
     // the oldest e-mails rather than blocking the actions behind them (the bell still has them)
     @Bean(name = "mailExecutor")

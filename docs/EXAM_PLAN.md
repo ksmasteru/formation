@@ -183,6 +183,15 @@ partial unique index (compose Postgres, like `contextLoads`).
 
 ### Slice 2 — extraction, review screen, publish
 
+Progress: **2a ✅ backend** (`QcmText`, `QcmExtractionService` on `extractionExecutor`, V3, `POST
+…/extraction`; a failed reading can be replaced by questions entered by hand, which makes the exam
+DRAFT; `PUT …/questions` is a 409 while EXTRACTING). The answer PDF's reader (`AnswerPdfKeyReader`,
+slice 4's first item) came with it: it finds the exam's own stems and options in the answer PDF's
+lines by their text, so no layout rule, and reads Word's yellow shapes and readers' Highlight
+annotations; it fills the draft key on upload, or at the end of the reading when the answer PDF came
+first. Tests: `QcmTextTest`, `QcmExtractionServiceTest` (mocked `ChatModel`), `AnswerPdfKeyReaderTest`,
+`ExamFlowTest` (real PDF → questions → answer PDF → key). 2b review screen ☐.
+
 **2a. `QcmExtractionService`** (`@Async` on its own small executor), started **after** the exam is
 committed (`@TransactionalEventListener(AFTER_COMMIT)`):
 1. PDFBox text of the QCM, pages in order (`setSortByPosition(true)` if two-column layouts need it).

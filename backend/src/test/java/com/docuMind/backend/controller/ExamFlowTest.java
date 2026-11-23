@@ -3,6 +3,8 @@ package com.docuMind.backend.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -14,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
@@ -24,6 +27,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.metadata.ChatGenerationMetadata;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -33,11 +42,14 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.docuMind.backend.model.Tenant;
+import com.docuMind.backend.services.QcmText;
+import com.docuMind.backend.support.TestPdfs;
 import com.docuMind.backend.model.User;
 import com.docuMind.backend.model.enums.UserRole;
 import com.docuMind.backend.repository.ExamRepository;
@@ -64,6 +76,7 @@ class ExamFlowTest {
     @Autowired ExamRepository examRepository;
     @Autowired JdbcTemplate jdbc;
     @Autowired ObjectMapper json;
+    @MockitoBean ChatModel chatModel;   // never a real OpenAI call from the tests
 
     record Member(String id, String bearer) {}
 
@@ -247,7 +260,7 @@ class ExamFlowTest {
         String exam = publishedExamWithPublishedKey();
         as(ownerA, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isNotFound());   // not uploaded yet
         as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/answer-pdf").file(pdf("Corrigé.pdf")))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.hasAnswerPdf").value(true));
+            .andExpect(status().isOk()).andExpect(jsonPath("$.exam.hasAnswerPdf").value(true));
 
         as(studentA1, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isForbidden());
         as(studentA1, get("/api/v1/exams/" + exam + "/key")).andExpect(status().isForbidden());
@@ -481,17 +494,65 @@ class ExamFlowTest {
         as(ownerA, multipart("/api/v1/exams").file(pdf("qcm.pdf"))).andExpect(status().isBadRequest());
         assertThat(count("select count(*) from exam where tenant_id = ?", tenantA)).isZero();
 
+        // these tests' PDFs have almost no text: the reading fails, and the questions are entered by hand
         String exam = createExam(ownerA);
-        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"))
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("EXTRACTION_FAILED"))
+            .andExpect(jsonPath("$.extractionError").value(QcmText.SCANNED))
             .andExpect(jsonPath("$.questions.length()").value(0));
         as(ownerA, post("/api/v1/exams/" + exam + "/publish")).andExpect(status().isConflict());   // no question
+        as(ownerA, put("/api/v1/exams/" + exam + "/questions").contentType(MediaType.APPLICATION_JSON).content(QUESTIONS))
+            .andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.extractionError").value(nullValue()));
+    }
+
+    @Test
+    void theQuestionsAreReadFromTheTestPdfAndTheKeyFromTheAnswerPdf() throws Exception {
+        when(chatModel.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(new Generation(
+            new AssistantMessage(TestPdfs.text("qcm-invente-reply.json")), ChatGenerationMetadata.builder().finishReason("STOP").build()))));
+        List<String> lines = TestPdfs.fixture("qcm-invente.txt");
+        String exam = id(as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "Concours blanc.pdf",
+            "application/pdf", TestPdfs.pdf(lines))).param("title", "Concours blanc n°1"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("EXTRACTING")));
+        as(ownerA, put("/api/v1/exams/" + exam + "/questions").contentType(MediaType.APPLICATION_JSON).content(QUESTIONS))
+            .andExpect(result -> assertThat(result.getResponse().getStatus()).isIn(409, 200));
+        waitForReading(exam);
+
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.questions.length()").value(5))
+            .andExpect(jsonPath("$.questions[3].options[0]").value("une hypoxémie"))
+            .andExpect(jsonPath("$.questions[0].topic").value("Hydratation"))
+            .andExpect(jsonPath("$.warnings[0]").value("Ligne de réponse retirée du sujet : « Réponse : b »."));
+
+        // the answer PDF: Q1 A and D, Q2 b, Q5 B highlighted; Q3 and Q4 not
+        Set<Integer> highlighted = Set.of(lines.indexOf("A) Soif intense"), lines.indexOf("D) Sécheresse des muqueuses"),
+            lines.indexOf("b. 12 à 20 cycles par minute"), lines.indexOf("B. mmol/L"));
+        as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/answer-pdf").file(new MockMultipartFile("file",
+            "Corrigé.pdf", "application/pdf", TestPdfs.pdf(lines, highlighted, Set.of()))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.keyFilled").value(3))
+            .andExpect(jsonPath("$.exam.hasAnswerPdf").value(true))
+            .andExpect(jsonPath("$.warnings.length()").value(2));
+        JsonNode rows = body(as(ownerA, get("/api/v1/exams/" + exam + "/key"))).get("rows");
+        assertThat(rows.toString()).isEqualTo("[{\"questionNo\":1,\"correctOptions\":\"AD\",\"cancelled\":false},"
+            + "{\"questionNo\":2,\"correctOptions\":\"B\",\"cancelled\":false},"
+            + "{\"questionNo\":5,\"correctOptions\":\"B\",\"cancelled\":false}]");
+
+        // reading again replaces the questions and refills the key from the answer PDF
+        as(ownerA, post("/api/v1/exams/" + exam + "/extraction")).andExpect(jsonPath("$.status").value("EXTRACTING"));
+        waitForReading(exam);
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"));
+        assertThat(body(as(ownerA, get("/api/v1/exams/" + exam + "/key"))).get("rows").size()).isEqualTo(3);
+        as(ownerA, post("/api/v1/exams/" + exam + "/publish")).andExpect(status().isOk());
+        as(ownerA, post("/api/v1/exams/" + exam + "/extraction")).andExpect(status().isConflict());
+        as(studentA1, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.warnings.length()").value(0));
     }
 
     @Test
     void aDraftIsDeletedWithItsQuestionsKeyAndFiles() throws Exception {
         String exam = draftWithQuestions();
         key(ownerA, exam, "{\"questionNo\": 1, \"correctOptions\": \"A\"}").andExpect(status().isOk());
-        as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/test-pdf").file(pdf("v2.pdf"))).andExpect(status().isOk());
+        as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/test-pdf").file(pdf("v2.pdf")))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXTRACTING"));
+        waitForReading(exam);
         as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/answer-pdf").file(pdf("c.pdf"))).andExpect(status().isOk());
         as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/answer-pdf").file(pdf("c2.pdf"))).andExpect(status().isOk());
         // the replaced PDFs are gone: the test PDF and the answer PDF are left
@@ -526,13 +587,27 @@ class ExamFlowTest {
             .content("{\"rows\": [" + rows + "]}"));
     }
 
-    static MockMultipartFile pdf(String name) {
-        return new MockMultipartFile("file", name, "application/pdf", "%PDF-1.4 test".getBytes());
+    // a real PDF with one line: too little text, so its reading fails as a scan
+    static MockMultipartFile pdf(String name) throws java.io.IOException {
+        return new MockMultipartFile("file", name, "application/pdf", TestPdfs.pdf(List.of("Document " + name)));
     }
 
     String createExam(Member who) throws Exception {
-        return id(as(who, multipart("/api/v1/exams").file(pdf("QCM 1.pdf")).param("title", "Examen blanc"))
+        String exam = id(as(who, multipart("/api/v1/exams").file(pdf("QCM 1.pdf")).param("title", "Examen blanc"))
             .andExpect(status().isCreated()));
+        waitForReading(exam);
+        return exam;
+    }
+
+    // the extraction runs in the background once the exam is committed
+    void waitForReading(String exam) throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            String status = jdbc.queryForObject("select status from exam where id = ?", String.class, exam);
+            if (!"EXTRACTING".equals(status))
+                return;
+            Thread.sleep(100);
+        }
+        throw new AssertionError("the extraction of " + exam + " didn't end");
     }
 
     String draftWithQuestions() throws Exception {

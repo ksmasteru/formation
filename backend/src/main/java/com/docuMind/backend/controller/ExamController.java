@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.docuMind.backend.model.ExamForms.AnswerPdfResult;
 import com.docuMind.backend.model.ExamForms.ExamDetail;
 import com.docuMind.backend.model.ExamForms.ExamSummary;
 import com.docuMind.backend.model.ExamForms.QuestionsInput;
@@ -57,7 +58,8 @@ public class ExamController {
         return examService.get(id);
     }
 
-    // POST /api/v1/exams (multipart: title, file = the test PDF): a DRAFT exam
+    // POST /api/v1/exams (multipart: title, file = the test PDF): EXTRACTING, then DRAFT once its
+    // questions are read (or EXTRACTION_FAILED with the reason)
     @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ExamDetail> create(@RequestParam String title, @RequestParam MultipartFile file) throws IOException {
@@ -76,6 +78,14 @@ public class ExamController {
     @PostMapping("/{id}/publish")
     public ExamDetail publish(@PathVariable String id) {
         return examService.publish(id);
+    }
+
+    // POST /api/v1/exams/{id}/extraction: reads the questions again (before publishing; replaces them
+    // and the key when it ends)
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
+    @PostMapping("/{id}/extraction")
+    public ExamDetail rerunExtraction(@PathVariable String id) {
+        return examService.rerunExtraction(id);
     }
 
     // DELETE /api/v1/exams/{id}: before publishing only
@@ -107,10 +117,11 @@ public class ExamController {
         return inlinePdf(examService.answerPdf(id));
     }
 
-    // PUT /api/v1/exams/{id}/answer-pdf (multipart: file): the answer PDF, correct options highlighted
+    // PUT /api/v1/exams/{id}/answer-pdf (multipart: file): the answer PDF, correct options highlighted;
+    // its highlights fill the draft key (warnings for what must be checked by hand)
     @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @PutMapping(value = "/{id}/answer-pdf", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ExamDetail setAnswerPdf(@PathVariable String id, @RequestParam MultipartFile file) throws IOException {
+    public AnswerPdfResult setAnswerPdf(@PathVariable String id, @RequestParam MultipartFile file) throws IOException {
         return examService.setAnswerPdf(id, file);
     }
 

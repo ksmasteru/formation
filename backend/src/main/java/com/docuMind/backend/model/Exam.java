@@ -1,10 +1,13 @@
 package com.docuMind.backend.model;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.Formula;
+import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.JdbcTypeCode;
 
 import com.docuMind.backend.model.enums.ExamStatus;
 
@@ -43,6 +46,11 @@ public class Exam extends TenantOwned {
     // why the extraction failed, for the trainer (French)
     @Column(columnDefinition = "TEXT")
     private String extractionError;
+
+    // what the trainer should check on the review screen (French sentences); null before extraction
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "extraction_warnings")
+    private List<String> extractionWarnings;
 
     // the current extraction run: a result from an older run is ignored (slice 2)
     @Column
@@ -90,6 +98,8 @@ public class Exam extends TenantOwned {
     public String getExtractionError()  { return extractionError; }
     public void setExtractionError(String e) { this.extractionError = e; }
     public String getExtractionRun()    { return extractionRun; }
+    public List<String> getExtractionWarnings() { return extractionWarnings == null ? List.of() : extractionWarnings; }
+    public void setExtractionWarnings(List<String> w) { this.extractionWarnings = w == null ? null : new java.util.ArrayList<>(w); }
     public void setExtractionRun(String r) { this.extractionRun = r; }
     public Instant getPublishedAt()     { return publishedAt; }
     public void setPublishedAt(Instant t) { this.publishedAt = t; }

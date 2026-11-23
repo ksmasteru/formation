@@ -20,4 +20,9 @@ public interface ExamQuestionRepository extends JpaRepository<ExamQuestion, Exam
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from ExamQuestion q where q.examId = :examId")
     int deleteAllOfExam(@Param("examId") String examId);
+
+    // the topics already used in a formation, for the extraction to reuse (D-46)
+    @Query("select distinct q.topic from ExamQuestion q, Exam e where e.id = q.examId and e.tenantId = :tenantId "
+        + "and q.topic is not null order by q.topic")
+    List<String> findTopicsOfTenant(@Param("tenantId") String tenantId);
 }

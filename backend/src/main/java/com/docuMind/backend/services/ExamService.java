@@ -8,7 +8,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,7 @@ import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.exception.NotFoundException;
 import com.docuMind.backend.model.AnswerKey;
 import com.docuMind.backend.model.Exam;
+import com.docuMind.backend.model.ExamForms.AnswerPdfResult;
 import com.docuMind.backend.model.ExamForms.AttemptView;
 import com.docuMind.backend.model.ExamForms.ExamDetail;
 import com.docuMind.backend.model.ExamForms.ExamSummary;
@@ -46,11 +49,16 @@ public class ExamService {
     private final AnswerKeyRepository answerKeyRepository;
     private final SubmissionRepository submissionRepository;
     private final DocumentService documentService;
+    private final AnswerPdfKeyReader keyReader;
+    private final ApplicationEventPublisher events;
     private final CurrentUser currentUser;
 
     public ExamService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                        AnswerKeyRepository answerKeyRepository, SubmissionRepository submissionRepository,
-                       DocumentService documentService, CurrentUser currentUser) {
+                       DocumentService documentService, AnswerPdfKeyReader keyReader,
+                       ApplicationEventPublisher events, CurrentUser currentUser) {
+        this.keyReader = keyReader;
+        this.events = events;
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.answerKeyRepository = answerKeyRepository;
@@ -61,16 +69,36 @@ public class ExamService {
 
     // ---- staff ----
 
-    // a new exam from its test PDF. Slice 1: a DRAFT whose questions are entered by hand; slice 2
-    // starts the extraction (EXTRACTING)
+    // a new exam from its test PDF: EXTRACTING, its questions are read in the background (slice 2)
     @Transactional
     public ExamDetail create(String title, MultipartFile testPdf) throws IOException {
         if (title == null || title.isBlank())
             throw new IllegalArgumentException("Le titre du test est obligatoire.");
         FileEntity file = storePdf(testPdf, FileKind.QCM);
-        Exam exam = examRepository.save(new Exam(currentUser.tenantId(), title.strip(), file.getId(),
-            ExamStatus.DRAFT, currentUser.userId()));
-        return detail(exam, true);
+        Exam exam = new Exam(currentUser.tenantId(), title.strip(), file.getId(), ExamStatus.EXTRACTING, currentUser.userId());
+        startExtraction(exam);
+        return detail(examRepository.save(exam), true);
+    }
+
+    // reads the questions again (DRAFT or EXTRACTION_FAILED): they and the key are replaced when it ends
+    @Transactional
+    public ExamDetail rerunExtraction(String examId) {
+        Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
+            .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
+        if (exam.isPublished())
+            throw new ConflictException("Le test est publié : ses questions ne se relisent plus.");
+        if (exam.getStatus() != ExamStatus.EXTRACTING)
+            startExtraction(exam);
+        return detail(examRepository.save(exam), true);
+    }
+
+    // a new run id: a result of an older run is ignored. The run starts once this transaction commits
+    private void startExtraction(Exam exam) {
+        exam.setStatus(ExamStatus.EXTRACTING);
+        exam.setExtractionError(null);
+        exam.setExtractionWarnings(null);
+        exam.setExtractionRun(UUID.randomUUID().toString());
+        events.publishEvent(new QcmExtractionService.Requested(exam.getId(), exam.getExtractionRun()));
     }
 
     // The whole list of questions, in their new order. from: a question's number before this change,
@@ -80,6 +108,8 @@ public class ExamService {
     public ExamDetail replaceQuestions(String examId, List<QuestionInput> input) {
         Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
+        if (exam.getStatus() == ExamStatus.EXTRACTING)
+            throw new ConflictException("Lecture du sujet en cours : attendez la fin pour modifier les questions.");
         if (submissionRepository.existsByExamId(examId))
             throw new ConflictException("Des étudiants ont déjà commencé ce test : les questions ne peuvent plus changer. "
                 + "Une question fausse s'annule dans le corrigé.");
@@ -102,7 +132,8 @@ public class ExamService {
                 newNumber.put(q.from(), no);
             }
             List<String> options = q.options().stream().map(String::strip).toList();
-            questions.add(new ExamQuestion(examId, no, q.sourceNo(), blankToNull(q.context()), q.stem().strip(), options));
+            questions.add(new ExamQuestion(examId, no, q.sourceNo(), blankToNull(q.context()), q.stem().strip(), options,
+                QcmText.topic(q.topic())));
         }
         List<AnswerKey> key = answerKeyRepository.findByExamIdOrderByQuestionNo(examId);
 
@@ -121,6 +152,11 @@ public class ExamService {
             movedKey.add(new AnswerKey(examId, no, letters, row.isCancelled()));
         }
         answerKeyRepository.saveAll(movedKey);
+        if (exam.getStatus() == ExamStatus.EXTRACTION_FAILED) {   // entered by hand after a failed reading
+            exam.setStatus(ExamStatus.DRAFT);
+            exam.setExtractionError(null);
+            exam = examRepository.save(exam);
+        }
         return detail(exam, true, questions);
     }
 
@@ -166,23 +202,51 @@ public class ExamService {
             throw new ConflictException("Le test est publié : son PDF ne peut plus changer.");
         String old = exam.getQcmFileId();
         exam.setQcmFileId(storePdf(testPdf, FileKind.QCM).getId());
-        examRepository.saveAndFlush(exam);
+        startExtraction(exam);
+        exam = examRepository.saveAndFlush(exam);
         documentService.deleteExamFile(old);
         return detail(exam, true);
     }
 
-    // the answer PDF (the correct options highlighted in yellow): the correction document of rule 9,
-    // and in slice 4 the source of the draft key. Replaces the previous one
+    // The answer PDF (the correct options highlighted in yellow): the correction document of rule 9,
+    // and the source of the draft key (D-40): each question whose options are highlighted gets its row;
+    // the others keep theirs. A published key is left alone. Replaces the previous answer PDF
     @Transactional
-    public ExamDetail setAnswerPdf(String examId, MultipartFile answerPdf) throws IOException {
+    public AnswerPdfResult setAnswerPdf(String examId, MultipartFile answerPdf) throws IOException {
         Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         String old = exam.getCorrectionFileId();
         exam.setCorrectionFileId(storePdf(answerPdf, FileKind.CORRECTION).getId());
-        examRepository.saveAndFlush(exam);
+        exam = examRepository.saveAndFlush(exam);
         if (old != null)
             documentService.deleteExamFile(old);
-        return detail(exam, true);
+
+        List<ExamQuestion> questions = questionRepository.findByExamIdOrderByQuestionNo(examId);
+        List<String> warnings = new ArrayList<>();
+        int filled = 0;
+        if (exam.isKeyPublished())
+            warnings.add("Le corrigé est déjà publié : il n'a pas été modifié. Corrigez-le à la main si besoin.");
+        else if (exam.getStatus() == ExamStatus.EXTRACTING)
+            warnings.add("Lecture du sujet en cours : le corrigé sera rempli depuis ce PDF à la fin de la lecture.");
+        else if (questions.isEmpty())
+            warnings.add("Le test n'a pas encore de questions : le corrigé n'a pas été rempli.");
+        else {
+            AnswerPdfKeyReader.Result read;
+            try {
+                read = keyReader.read(answerPdf.getBytes(), questions);
+            } catch (IOException e) {
+                throw new IllegalArgumentException("Le PDF du corrigé est illisible.");
+            }
+            Map<Integer, AnswerKey> rows = new HashMap<>();
+            answerKeyRepository.findByExamIdOrderByQuestionNo(examId).forEach(k -> rows.put(k.getQuestionNo(), k));
+            for (Map.Entry<Integer, String> e : read.letters().entrySet())
+                rows.put(e.getKey(), new AnswerKey(examId, e.getKey(), e.getValue(), false));
+            answerKeyRepository.deleteAllOfExam(examId);
+            answerKeyRepository.saveAll(rows.values());
+            filled = read.letters().size();
+            warnings.addAll(read.warnings());
+        }
+        return new AnswerPdfResult(detail(exam, true, questions), filled, warnings);
     }
 
     // ---- everyone in the formation ----
@@ -257,7 +321,7 @@ public class ExamService {
         boolean locked = staff && submissionRepository.existsByExamId(exam.getId());
         return new ExamDetail(exam.getId(), exam.getTitle(), exam.getStatus(), staff ? exam.getExtractionError() : null,
             exam.getPublishedAt(), exam.isKeyPublished(), exam.getCorrectionFileId() != null, locked,
-            questions.stream().map(Question::of).toList());
+            staff ? exam.getExtractionWarnings() : List.of(), questions.stream().map(Question::of).toList());
     }
 
     private static ExamSummary summary(Exam e, AttemptView mine) {

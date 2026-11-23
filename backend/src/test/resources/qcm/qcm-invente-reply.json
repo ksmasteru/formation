@@ -1,0 +1,14 @@
+{"questions": [
+ {"sourceNo": 1, "context": null, "stem": "Parmi les signes suivants, lesquels évoquent une déshydratation ?",
+  "options": ["Soif intense", "Pli cutané persistant", "Polyurie claire", "Sécheresse des muqueuses"], "topic": "Hydratation"},
+ {"sourceNo": 2, "context": null, "stem": "La fréquence respiratoire normale de l'adulte au repos est de :",
+  "options": ["6 à 8 cycles par minute", "12 à 20 cycles par minute", "25 à 30 cycles par minute", "35 à 40 cycles par minute", "plus de 40 cycles par minute"], "topic": "Constantes vitales"},
+ {"sourceNo": 3, "context": "Cas clinique (questions 3 et 4) : Madame K., 72 ans, est hospitalisée pour une pneumopathie. Elle présente une température à 39,2 °C et une SpO2 à 89 %.",
+  "stem": "Quelle(s) action(s) infirmière(s) est (sont) prioritaire(s) ?",
+  "options": ["Installer la patiente en position demi-assise", "Administrer l'oxygène selon la prescription", "Faire marcher la patiente dans le couloir", "Surveiller la saturation en oxygène"], "topic": "Soins respiratoires"},
+ {"sourceNo": 4, "context": "Cas clinique (questions 3 et 4) : Madame K., 72 ans, est hospitalisée pour une pneumopathie. Elle présente une température à 39,2 °C et une SpO2 à 89 %.",
+  "stem": "La SpO2 de Madame K. traduit :",
+  "options": ["une hypoxémie (bonne réponse)", "une hypercapnie certaine", "une valeur normale pour son âge", "une alcalose métabolique"], "topic": "soins respiratoires"},
+ {"sourceNo": 5, "context": null, "stem": "L'unité de mesure de la glycémie capillaire la plus utilisée au lit du malade est :",
+  "options": ["g/L", "mmol/L", "mL/h", "mmHg", "UI/kg"], "topic": "Diabète"}
+]}

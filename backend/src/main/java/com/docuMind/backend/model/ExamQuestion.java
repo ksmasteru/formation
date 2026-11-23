@@ -41,6 +41,10 @@ public class ExamQuestion {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String stem;
 
+    // the area it tests ("Cardiologie"), for the per-topic dashboard; optional (DESIGN D-46)
+    @Column(length = 80)
+    private String topic;
+
     // ["texte A", "texte B", …]: 2 to 6
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false)
@@ -49,6 +53,12 @@ public class ExamQuestion {
     protected ExamQuestion() {} // for JPA
 
     public ExamQuestion(String examId, int questionNo, Integer sourceNo, String context, String stem, List<String> options) {
+        this(examId, questionNo, sourceNo, context, stem, options, null);
+    }
+
+    public ExamQuestion(String examId, int questionNo, Integer sourceNo, String context, String stem, List<String> options,
+                        String topic) {
+        this.topic = topic;
         this.examId = examId;
         this.questionNo = questionNo;
         this.sourceNo = sourceNo;
@@ -63,6 +73,7 @@ public class ExamQuestion {
     public String getContext()       { return context; }
     public String getStem()          { return stem; }
     public List<String> getOptions() { return options; }
+    public String getTopic()         { return topic; }
 
     public static class Key implements Serializable {
         private String examId;
