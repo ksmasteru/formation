@@ -80,7 +80,9 @@ see has no highlights.
 
 Progress: **1a ✅** schema (V2, checked column by column against Hibernate's DDL) and entities; the
 `db`-tagged tests now run against `formation_test`, and `contextLoads` passes against real Postgres
-for the first time. 1b core logic ☐, 1c endpoints ☐, 1d tests ☐.
+for the first time. **1b ✅** repositories (tenant-scoped, exam row locks for key changes vs grading), `AnswerNormaliser`,
+`GradingService`, `RegradeService`, unit tests; deleting a student who has taken a test is refused
+(409) until E-2 is decided. 1c endpoints ☐, 1d tests ☐.
 
 **1a. Migration `V2__exams.sql`** (tenant FKs as in V1):
 

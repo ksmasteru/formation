@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.docuMind.backend.config.SecurityConfig;
 import com.docuMind.backend.model.User;
 import com.docuMind.backend.model.enums.UserRole;
+import com.docuMind.backend.repository.SubmissionRepository;
 import com.docuMind.backend.repository.TenantRepository;
 import com.docuMind.backend.repository.UserRepository;
 import com.docuMind.backend.security.CurrentUser;
@@ -49,6 +50,7 @@ class MemberAccessTest {
     @MockitoBean LoginLinkRepository loginLinkRepository;
     @MockitoBean UserService userService;
     @MockitoBean LoginLinkService loginLinkService;
+    @MockitoBean SubmissionRepository submissionRepository;
 
     static User account(String id, String email, UserRole role, String tenantId) {
         User user = new User(null, email, "hash", role);

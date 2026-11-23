@@ -6,6 +6,7 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.exception.InvalidRoleException;
 import com.docuMind.backend.exception.UserNotFoundException;
 import com.docuMind.backend.model.AccountForms.Correction;
@@ -15,6 +16,7 @@ import com.docuMind.backend.model.AccountForms.NewMember;
 import com.docuMind.backend.model.User;
 import com.docuMind.backend.model.enums.UserRole;
 import com.docuMind.backend.security.RefreshTokenRepository;
+import com.docuMind.backend.repository.SubmissionRepository;
 import com.docuMind.backend.repository.TenantRepository;
 import com.docuMind.backend.repository.UserRepository;
 import com.docuMind.backend.security.CurrentUser;
@@ -37,17 +39,20 @@ public class MemberService {
     private final LoginLinkRepository loginLinkRepository;
     private final UserService userService;
     private final LoginLinkService loginLinkService;
+    private final SubmissionRepository submissionRepository;
     private final CurrentUser currentUser;
 
     public MemberService(UserRepository userRepository, TenantRepository tenantRepository,
                          RefreshTokenRepository refreshTokenRepository, LoginLinkRepository loginLinkRepository,
-                         UserService userService, LoginLinkService loginLinkService, CurrentUser currentUser) {
+                         UserService userService, LoginLinkService loginLinkService,
+                         SubmissionRepository submissionRepository, CurrentUser currentUser) {
         this.userRepository = userRepository;
         this.tenantRepository = tenantRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.loginLinkRepository = loginLinkRepository;
         this.userService = userService;
         this.loginLinkService = loginLinkService;
+        this.submissionRepository = submissionRepository;
         this.currentUser = currentUser;
     }
 
@@ -86,10 +91,13 @@ public class MemberService {
         userService.setPassword(member(id), password, currentUser.email());
     }
 
-    // the account is deleted, with its sessions and its login links
+    // the account is deleted, with its sessions and its login links. Refused (409) for a student who
+    // has taken a test: what happens to their results is decided later (EXAM_PLAN.md E-2)
     @Transactional
     public void remove(String id) {
         User member = member(id);
+        if (submissionRepository.existsByStudentId(member.getId()))
+            throw new ConflictException("Ce membre a déjà rendu un test : son compte ne peut pas être supprimé pour l'instant.");
         refreshTokenRepository.deleteByUser(member);
         loginLinkRepository.deleteByUser(member);
         userRepository.delete(member);
