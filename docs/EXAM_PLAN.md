@@ -238,7 +238,7 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
 
 ### Slice 3 — student tabs, report, progress (D-42 to D-44)
 
-**3a. Backend** (STUDENT, own attempts only):
+**3a. Backend** ✅ (STUDENT, own attempts only; `AttemptService`, `Reports`):
 
 | Endpoint | What |
 |---|---|
@@ -279,6 +279,8 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
   text, worst first.
 - **Dashboard** (`/tableau-de-bord`, D-45): per exam (participation, average, questions worst first
   with % wrong and the most chosen wrong option) and per topic across exams.
+
+Backend ✅ (`ResultsController`, `ResultsService`, `Reports`; tests `ReportsTest`, `ExamFlowTest`):
 
 | Endpoint (OWNER, ASSISTANT) | What |
 |---|---|

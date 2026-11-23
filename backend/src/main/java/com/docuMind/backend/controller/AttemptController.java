@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.docuMind.backend.model.ExamForms.AnswersInput;
 import com.docuMind.backend.model.ExamForms.AttemptView;
+import com.docuMind.backend.model.ResultForms.Progress;
+import com.docuMind.backend.model.ResultForms.RandomPractice;
+import com.docuMind.backend.model.ResultForms.Report;
 import com.docuMind.backend.services.AttemptService;
 
 import jakarta.validation.Valid;
@@ -58,6 +61,29 @@ public class AttemptController {
     @PostMapping("/exams/{id}/practice")
     public AttemptView startPractice(@PathVariable String id) {
         return attemptService.startPractice(id);
+    }
+
+    // GET /api/v1/exams/{id}/submission/report: the graded submission, question by question
+    @GetMapping("/exams/{id}/submission/report")
+    public Report submissionReport(@PathVariable String id) {
+        return attemptService.submissionReport(id);
+    }
+
+    // POST /api/v1/practice/random: "Au hasard", an attempt on one of the student's graded exams
+    @PostMapping("/practice/random")
+    public RandomPractice randomPractice() {
+        return attemptService.randomPractice();
+    }
+
+    @GetMapping("/practice/{attemptId}/report")
+    public Report practiceReport(@PathVariable String attemptId) {
+        return attemptService.practiceReport(attemptId);
+    }
+
+    // GET /api/v1/me/progress: the official score per exam and the practice history
+    @GetMapping("/me/progress")
+    public Progress progress() {
+        return attemptService.progress();
     }
 
     @PutMapping("/practice/{attemptId}/answers")

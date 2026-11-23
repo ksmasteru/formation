@@ -1,8 +1,14 @@
 package com.docuMind.backend.services;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,7 +19,15 @@ import com.docuMind.backend.model.BaseAttempt;
 import com.docuMind.backend.model.Exam;
 import com.docuMind.backend.model.ExamForms.AttemptView;
 import com.docuMind.backend.model.PracticeAttempt;
+import com.docuMind.backend.model.ResultForms.ExamProgress;
+import com.docuMind.backend.model.ResultForms.Outcome;
+import com.docuMind.backend.model.ResultForms.Progress;
+import com.docuMind.backend.model.ResultForms.RandomPractice;
+import com.docuMind.backend.model.ResultForms.Report;
+import com.docuMind.backend.model.ResultForms.ReportRow;
+import com.docuMind.backend.model.ResultForms.Score;
 import com.docuMind.backend.model.Submission;
+import com.docuMind.backend.model.enums.ExamStatus;
 import com.docuMind.backend.model.enums.AttemptStatus;
 import com.docuMind.backend.repository.AnswerKeyRepository;
 import com.docuMind.backend.repository.ExamQuestionRepository;
@@ -111,6 +125,84 @@ public class AttemptService {
         PracticeAttempt attempt = ownPractice(attemptId);
         Exam exam = publishedExam(attempt.getExamId(), true);
         return AttemptView.of(grade(exam, attempt, practiceRepository::save));
+    }
+
+    // ---- reports and progress (D-43, rule 12) ----
+
+    // the graded submission, question by question: given, correct, right / wrong / blank / cancelled
+    @Transactional(readOnly = true)
+    public Report submissionReport(String examId) {
+        Exam exam = publishedExam(examId, false);
+        Submission s = submissionRepository.findByExamIdAndStudentId(examId, currentUser.userId())
+            .orElseThrow(() -> new NotFoundException("Vous n'avez pas encore commencé ce test."));
+        return report(exam, s);
+    }
+
+    @Transactional(readOnly = true)
+    public Report practiceReport(String attemptId) {
+        PracticeAttempt attempt = ownPractice(attemptId);
+        return report(publishedExam(attempt.getExamId(), false), attempt);
+    }
+
+    // every published exam: the official score, and the practice attempts (oldest first)
+    @Transactional(readOnly = true)
+    public Progress progress() {
+        String studentId = currentUser.userId();
+        String tenantId = currentUser.tenantId();
+        Map<String, Submission> submissions = new HashMap<>();
+        submissionRepository.findByStudentIdAndTenantId(studentId, tenantId).forEach(s -> submissions.put(s.getExamId(), s));
+        Map<String, List<Score>> practice = new HashMap<>();
+        for (PracticeAttempt p : practiceRepository.findByStudentIdAndTenantIdOrderByStartedAtAsc(studentId, tenantId))
+            if (p.isGraded())
+                practice.computeIfAbsent(p.getExamId(), x -> new ArrayList<>())
+                    .add(new Score(p.getId(), p.getScore(), p.getTotal(), p.getGradedAt()));
+        List<ExamProgress> rows = new ArrayList<>();
+        List<int[]> official = new ArrayList<>();
+        for (Exam e : examRepository.findByTenantIdAndStatusOrderByPublishedAtDesc(tenantId, ExamStatus.PUBLISHED)) {
+            Submission s = submissions.get(e.getId());
+            if (s != null && s.isGraded())
+                official.add(new int[] { s.getScore(), s.getTotal() });
+            List<Score> scores = practice.getOrDefault(e.getId(), List.of());
+            Score best = scores.stream().max(Comparator.comparingDouble(AttemptService::ratio)).orElse(null);
+            rows.add(new ExamProgress(e.getId(), e.getTitle(), e.getPublishedAt(), e.isKeyPublished(),
+                s == null ? null : AttemptView.of(s), scores.size(), best,
+                scores.isEmpty() ? null : scores.get(scores.size() - 1), scores));
+        }
+        return new Progress(rows.size(), official.size(), Reports.averagePercent(official), rows);
+    }
+
+    // "Au hasard": an open attempt on one of the student's graded exams, picked at random; not the one
+    // practised last when there is a choice (D-44)
+    @Transactional
+    public RandomPractice randomPractice() {
+        String studentId = currentUser.userId();
+        String tenantId = currentUser.tenantId();
+        Set<String> graded = submissionRepository.findByStudentIdAndTenantId(studentId, tenantId).stream()
+            .filter(Submission::isGraded).map(Submission::getExamId).collect(Collectors.toSet());
+        List<Exam> eligible = examRepository.findByTenantIdAndStatusOrderByPublishedAtDesc(tenantId, ExamStatus.PUBLISHED)
+            .stream().filter(e -> graded.contains(e.getId())).collect(Collectors.toCollection(ArrayList::new));
+        if (eligible.isEmpty())
+            throw new ConflictException("Aucun test corrigé pour l'instant : passez d'abord un examen, puis entraînez-vous dessus.");
+        List<PracticeAttempt> history = practiceRepository.findByStudentIdAndTenantIdOrderByStartedAtAsc(studentId, tenantId);
+        if (eligible.size() > 1 && !history.isEmpty()) {
+            String last = history.get(history.size() - 1).getExamId();
+            eligible.removeIf(e -> e.getId().equals(last));
+        }
+        Exam pick = eligible.get(ThreadLocalRandom.current().nextInt(eligible.size()));
+        return new RandomPractice(pick.getId(), pick.getTitle(), startPractice(pick.getId()));
+    }
+
+    private Report report(Exam exam, BaseAttempt attempt) {
+        if (!attempt.isGraded())
+            throw new ConflictException("Le rapport s'ouvre une fois la copie corrigée (« Me corriger »).");
+        List<ReportRow> rows = Reports.rows(questionRepository.findByExamIdOrderByQuestionNo(exam.getId()),
+            answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()), attempt.getAnswers());
+        return new Report(exam.getId(), exam.getTitle(), null, AttemptView.of(attempt), Reports.count(rows, Outcome.RIGHT),
+            Reports.count(rows, Outcome.WRONG), Reports.count(rows, Outcome.BLANK), Reports.count(rows, Outcome.CANCELLED), rows);
+    }
+
+    private static double ratio(Score s) {
+        return s.total() == 0 ? 0 : s.score() / (double) s.total();
     }
 
     // ---- helpers ----

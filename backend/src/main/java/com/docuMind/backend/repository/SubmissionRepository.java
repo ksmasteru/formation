@@ -35,4 +35,9 @@ public interface SubmissionRepository extends JpaRepository<Submission, String> 
         on conflict (exam_id, student_id) do nothing""")
     int createIfAbsent(@Param("id") String id, @Param("tenantId") String tenantId,
                        @Param("examId") String examId, @Param("studentId") String studentId);
+
+    // the trainer's results and dashboard (exam ids come from tenant-scoped exams)
+    List<Submission> findByExamId(String examId);
+
+    List<Submission> findByStudentIdAndTenantId(String studentId, String tenantId);
 }

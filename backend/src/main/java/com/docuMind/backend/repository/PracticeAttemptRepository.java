@@ -33,4 +33,7 @@ public interface PracticeAttemptRepository extends JpaRepository<PracticeAttempt
         on conflict (exam_id, student_id) where status = 'IN_PROGRESS' do nothing""")
     int openIfNone(@Param("id") String id, @Param("tenantId") String tenantId,
                    @Param("examId") String examId, @Param("studentId") String studentId);
+
+    // the student's progress, oldest first
+    List<PracticeAttempt> findByStudentIdAndTenantIdOrderByStartedAtAsc(String studentId, String tenantId);
 }

@@ -483,6 +483,100 @@ class ExamFlowTest {
         assertThat(count("select count(*) from submission where exam_id = ?", exam)).isEqualTo(1);
     }
 
+    // ---- reports, progress, results, dashboard (D-42 to D-47) ----
+
+    @Test
+    void afterGradingTheStudentGetsAReportAndThePracticeTab() throws Exception {
+        String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
+        as(studentA1, post("/api/v1/practice/random")).andExpect(status().isConflict());   // nothing graded yet
+        answers(studentA1, "/api/v1/exams/" + exam + "/submission/answers", "{\"1\": \"A\", \"2\": \"B\"}");
+        as(studentA1, get("/api/v1/exams/" + exam + "/submission/report")).andExpect(status().isConflict());
+        as(studentA1, post("/api/v1/exams/" + exam + "/submission/grade"));
+
+        as(studentA1, get("/api/v1/exams/" + exam + "/submission/report")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.right").value(1)).andExpect(jsonPath("$.wrong").value(1)).andExpect(jsonPath("$.blank").value(1))
+            .andExpect(jsonPath("$.rows[1].given").value("B")).andExpect(jsonPath("$.rows[1].correct").value("AB"))
+            .andExpect(jsonPath("$.rows[1].outcome").value("WRONG")).andExpect(jsonPath("$.rows[2].outcome").value("BLANK"));
+        as(studentA2, get("/api/v1/exams/" + exam + "/submission/report")).andExpect(status().isNotFound());
+
+        // "Au hasard" picks the only graded exam; its report after grading
+        String practice = body(as(studentA1, post("/api/v1/practice/random")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.examId").value(exam))).get("attempt").get("id").asText();
+        as(studentA1, get("/api/v1/practice/" + practice + "/report")).andExpect(status().isConflict());
+        answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"1\": \"A\", \"2\": \"AB\", \"3\": \"C\"}");
+        as(studentA1, post("/api/v1/practice/" + practice + "/grade"));
+        as(studentA1, get("/api/v1/practice/" + practice + "/report")).andExpect(jsonPath("$.right").value(3));
+        as(studentA2, get("/api/v1/practice/" + practice + "/report")).andExpect(status().isNotFound());
+
+        // a second graded exam: "Au hasard" avoids the one just practised
+        String second = publishedExamWithPublishedKey();
+        answers(studentA1, "/api/v1/exams/" + second + "/submission/answers", "{\"1\": \"A\"}");
+        as(studentA1, post("/api/v1/exams/" + second + "/submission/grade"));
+        as(studentA1, post("/api/v1/practice/random")).andExpect(jsonPath("$.examId").value(second));
+
+        as(studentA1, get("/api/v1/me/progress")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.exams").value(2)).andExpect(jsonPath("$.graded").value(2))
+            .andExpect(jsonPath("$.averagePercent").value(33.3))   // 1/3 and 1/3
+            .andExpect(jsonPath("$.rows[1].examId").value(exam))
+            .andExpect(jsonPath("$.rows[1].practiceCount").value(1))
+            .andExpect(jsonPath("$.rows[1].practiceBest.score").value(3))
+            .andExpect(jsonPath("$.rows[0].practiceCount").value(0));
+        as(ownerA, get("/api/v1/me/progress")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void theTrainerSeesEachStudentsAnswersAndWhereTheyFail() throws Exception {
+        String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
+        answers(studentA1, "/api/v1/exams/" + exam + "/submission/answers", "{\"1\": \"A\", \"2\": \"AB\", \"3\": \"B\"}");
+        as(studentA1, post("/api/v1/exams/" + exam + "/submission/grade"));
+        answers(studentA2, "/api/v1/exams/" + exam + "/submission/answers", "{\"1\": \"A\", \"3\": \"B\"}");
+        as(studentA2, post("/api/v1/exams/" + exam + "/submission/grade"));
+        Member studentA3 = member(tenantA, UserRole.STUDENT);
+        answers(studentA3, "/api/v1/exams/" + exam + "/submission/answers", "{\"1\": \"B\"}");   // in progress: not counted
+        // practice never counts
+        String practice = id(as(studentA1, post("/api/v1/exams/" + exam + "/practice")));
+        answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"3\": \"A\"}");
+        as(studentA1, post("/api/v1/practice/" + practice + "/grade"));
+
+        as(assistantA, get("/api/v1/exams/" + exam + "/results")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.students").value(3)).andExpect(jsonPath("$.graded").value(2))
+            .andExpect(jsonPath("$.inProgress").value(1))
+            .andExpect(jsonPath("$.rows[0].studentId").value(studentA1.id())).andExpect(jsonPath("$.rows[0].score").value(2))
+            .andExpect(jsonPath("$.rows[2].status").value("IN_PROGRESS"));
+        as(ownerA, get("/api/v1/exams/" + exam + "/results/" + studentA2.id())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.rows[1].outcome").value("BLANK")).andExpect(jsonPath("$.rows[2].given").value("B"));
+        as(ownerA, get("/api/v1/students/" + studentA1.id() + "/results")).andExpect(jsonPath("$.exams[0].score").value(2))
+            .andExpect(jsonPath("$.averagePercent").value(66.7));
+
+        JsonNode analytics = body(as(ownerA, get("/api/v1/exams/" + exam + "/analytics")).andExpect(status().isOk()));
+        assertThat(analytics.get("graded").asInt()).isEqualTo(2);
+        JsonNode worst = analytics.get("questions").get(0);   // Q3: both wrong, both answered B
+        assertThat(worst.get("no").asInt()).isEqualTo(3);
+        assertThat(worst.get("wrongRate").asDouble()).isEqualTo(1.0);
+        assertThat(worst.get("topWrongAnswer").asText()).isEqualTo("B");
+        assertThat(worst.get("choices").get("B").asInt()).isEqualTo(2);
+        assertThat(analytics.get("questions").get(1).get("no").asInt()).isEqualTo(2);   // Q2: one blank of two
+        assertThat(analytics.get("questions").get(1).get("wrongRate").asDouble()).isEqualTo(0.5);
+
+        as(ownerA, get("/api/v1/analytics")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.students").value(3)).andExpect(jsonPath("$.exams[0].graded").value(2))
+            .andExpect(jsonPath("$.worstQuestions[0].no").value(3))
+            .andExpect(jsonPath("$.topics[0].topic").value("Sans thème"));
+
+        String csv = as(ownerA, get("/api/v1/exams/" + exam + "/results.csv")).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(csv).startsWith("\uFEFFNom;E-mail;Statut;Score;Total;Corrigé le;Q1;Q2;Q3\r\n");
+        assertThat(csv).contains(";corrigé;2;3;").contains(";juste;juste;faux\r\n").contains(";en cours;;;;;;\r\n");
+
+        // staff only; another formation's student or exam is a 404
+        as(studentA1, get("/api/v1/exams/" + exam + "/results")).andExpect(status().isForbidden());
+        as(studentA1, get("/api/v1/analytics")).andExpect(status().isForbidden());
+        as(ownerB, get("/api/v1/exams/" + exam + "/analytics")).andExpect(status().isNotFound());
+        as(ownerB, get("/api/v1/students/" + studentA1.id() + "/results")).andExpect(status().isNotFound());
+        as(ownerA, get("/api/v1/students/" + assistantA.id() + "/results")).andExpect(status().isNotFound());
+        as(ownerB, get("/api/v1/analytics")).andExpect(jsonPath("$.exams.length()").value(0));
+    }
+
     // ---- creating, publishing, deleting ----
 
     @Test

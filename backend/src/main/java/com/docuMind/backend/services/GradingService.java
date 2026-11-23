@@ -29,7 +29,7 @@ public class GradingService {
     }
 
     // the stored answers are already normalised; sorting again costs nothing and keeps this pure
-    private static String sorted(String letters) {
+    static String sorted(String letters) {
         if (letters == null)
             return "";
         return letters.toUpperCase().chars().distinct().sorted()
