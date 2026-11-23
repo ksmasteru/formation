@@ -1,0 +1,72 @@
+package com.docuMind.backend.controller;
+
+import java.util.List;
+
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.docuMind.backend.model.ExamForms.AnswersInput;
+import com.docuMind.backend.model.ExamForms.AttemptView;
+import com.docuMind.backend.services.AttemptService;
+
+import jakarta.validation.Valid;
+
+// A student's own attempts at a published exam (docs/DESIGN.md §3 rules 2, 4, 5): the submission
+// (the official score) and, once it is graded, practice. Students only; each sees their own.
+@RestController
+@RequestMapping("/api/v1")
+@PreAuthorize("hasRole('STUDENT')")
+public class AttemptController {
+
+    private final AttemptService attemptService;
+
+    public AttemptController(AttemptService attemptService) {
+        this.attemptService = attemptService;
+    }
+
+    // GET /api/v1/exams/{id}/submission: 404 until the first answer is saved
+    @GetMapping("/exams/{id}/submission")
+    public AttemptView submission(@PathVariable String id) {
+        return attemptService.getSubmission(id);
+    }
+
+    // PUT /api/v1/exams/{id}/submission/answers: the whole answer map ({"1": "AC"}), autosaved
+    @PutMapping("/exams/{id}/submission/answers")
+    public AttemptView saveSubmission(@PathVariable String id, @Valid @RequestBody AnswersInput body) {
+        return attemptService.saveSubmission(id, body.answers());
+    }
+
+    // POST /api/v1/exams/{id}/submission/grade: "Corriger" (409 until the key is published)
+    @PostMapping("/exams/{id}/submission/grade")
+    public AttemptView gradeSubmission(@PathVariable String id) {
+        return attemptService.gradeSubmission(id);
+    }
+
+    // GET /api/v1/exams/{id}/practice: the student's practice attempts, newest first
+    @GetMapping("/exams/{id}/practice")
+    public List<AttemptView> practice(@PathVariable String id) {
+        return attemptService.listPractice(id);
+    }
+
+    // POST /api/v1/exams/{id}/practice: a new blank attempt, or the one still open
+    @PostMapping("/exams/{id}/practice")
+    public AttemptView startPractice(@PathVariable String id) {
+        return attemptService.startPractice(id);
+    }
+
+    @PutMapping("/practice/{attemptId}/answers")
+    public AttemptView savePractice(@PathVariable String attemptId, @Valid @RequestBody AnswersInput body) {
+        return attemptService.savePractice(attemptId, body.answers());
+    }
+
+    @PostMapping("/practice/{attemptId}/grade")
+    public AttemptView gradePractice(@PathVariable String attemptId) {
+        return attemptService.gradePractice(attemptId);
+    }
+}

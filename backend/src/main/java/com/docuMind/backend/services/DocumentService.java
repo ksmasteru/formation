@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.exception.FileNotFoundException;
 import com.docuMind.backend.exception.FileNotSupportedException;
 import com.docuMind.backend.model.FileContent;
@@ -56,13 +57,14 @@ public class DocumentService {
             : documentRepository.findByTenantIdAndKindAndNameContainingIgnoreCaseOrderByCreatedAtDesc(tenantId, FileKind.COURSE, query.strip());
     }
 
-    // A file of the caller's formation. A CORRECTION file is not shown to students here: they get
-    // it through their graded submission (rule 9, next task).
+    // A file of the caller's formation. A student gets only course documents here: an exam's test
+    // and answer PDFs go through the exam endpoints, which apply rules 1 and 9 (published test;
+    // answer PDF once their submission is graded).
     @Transactional(readOnly = true)
     public FileEntity getFile(String id) {
         FileEntity file = documentRepository.findByIdAndTenantId(id, currentUser.tenantId())
             .orElseThrow(() -> new FileNotFoundException("Ce document n'existe pas."));
-        if (file.getKind() == FileKind.CORRECTION && currentUser.role() == UserRole.STUDENT)
+        if (file.getKind() != FileKind.COURSE && currentUser.role() == UserRole.STUDENT)
             throw new FileNotFoundException("Ce document n'existe pas.");
         return file;
     }
@@ -72,6 +74,17 @@ public class DocumentService {
     public byte[] getData(FileEntity file) {
         return fileContentRepository.findById(file.getId()).map(FileContent::getData)
             .orElseThrow(() -> new FileNotFoundException("Ce document n'existe pas."));
+    }
+
+    // a file and its bytes, for the exam endpoints, which check the access rules themselves
+    // (rules 1 and 9); still scoped by tenant
+    public record StoredFile(FileEntity file, byte[] data) {}
+
+    @Transactional(readOnly = true)
+    public StoredFile readForExam(String fileId) {
+        FileEntity file = documentRepository.findByIdAndTenantId(fileId, currentUser.tenantId())
+            .orElseThrow(() -> new FileNotFoundException("Ce document n'existe pas."));
+        return new StoredFile(file, getData(file));
     }
 
     // file names for a set of ids (the Q&A's sources; the ids come from tenant-scoped chunks)
@@ -97,11 +110,23 @@ public class DocumentService {
         return saved;
     }
 
-    // the file, its bytes and its chunks
+    // a course document: the file, its bytes and its chunks. An exam's PDFs are deleted with the exam
     @Transactional
     public void delete(String id) {
         FileEntity file = documentRepository.findByIdAndTenantId(id, currentUser.tenantId())
             .orElseThrow(() -> new FileNotFoundException("Ce document n'existe pas."));
+        if (file.getKind() != FileKind.COURSE)
+            throw new ConflictException("Ce fichier appartient à un test : il se gère depuis le test.");
+        deleteFile(file);
+    }
+
+    // any file of the formation, no kind check: ExamService, which owns the exam's PDFs
+    @Transactional
+    public void deleteExamFile(String id) {
+        documentRepository.findByIdAndTenantId(id, currentUser.tenantId()).ifPresent(this::deleteFile);
+    }
+
+    private void deleteFile(FileEntity file) {
         chunkRepository.deleteFileChunks(file.getId());
         fileContentRepository.deleteById(file.getId());
         documentRepository.delete(file);

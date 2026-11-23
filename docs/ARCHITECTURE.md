@@ -26,11 +26,11 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 | Package | Contents |
 |---|---|
-| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`) |
-| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService` |
+| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions and practice) |
+| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `AnswerKeyService`, `AttemptService`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
 | `security/` | `JwtService`, `JwtAuthenticationFilter`, `AuthUser`, `CurrentUser`, refresh tokens (`RefreshToken*`), login links (`LoginLink*`) |
 | `config/` | `SecurityConfig`, `RateLimiter`, `PasswordChangeInterceptor`, `WebMvcConfig`, `AsyncConfig`, `RedisCacheConfig`, `CacheResetOnStartup`, `AnalysisServiceHealthIndicator` |
-| `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`; `TenantOwned` (superclass); DTOs `AccountForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict` |
+| `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`, `Exam`, `ExamQuestion`, `AnswerKey`, `Submission`, `PracticeAttempt`; superclasses `TenantOwned`, `BaseAttempt`; DTOs `AccountForms`, `ExamForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict`, `ExamStatus`, `AttemptStatus` |
 | `repository/` | Spring Data repositories, every lookup scoped by tenant |
 | `exception/` | `GlobalExceptionHandler` maps the app's exceptions to HTTP codes (`ErrorFormat` body: `message`, `errors` for field errors) |
 | `metrics/` | `RagMetrics` (Prometheus counters and timers), cache hit/miss through `MetricsCacheManager` |
@@ -49,8 +49,9 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 | `GET/POST /api/admin/formations` | SUPER_ADMIN | formations; a new formation with its owner |
 | `GET/POST /api/v1/members`, `GET/PUT/DELETE /{id}`, `POST /{id}/password`, `POST/DELETE /{id}/login-link` | OWNER | the formation's assistants and students |
 | `GET /api/v1/files?q=` | members of a formation | the COURSE documents |
-| `GET /api/v1/files/id/{id}`, `/preview/id/{id}` | members of a formation | download / inline (CORRECTION files hidden from students) |
-| `POST /api/v1/files/upload`, `DELETE /delete/id/{id}` | OWNER, ASSISTANT | a course document |
+| `GET /api/v1/files/id/{id}`, `/preview/id/{id}` | members of a formation | download / inline (students: COURSE files only; an exam's PDFs go through `/api/v1/exams`) |
+| `POST /api/v1/files/upload`, `DELETE /delete/id/{id}` | OWNER, ASSISTANT | a course document (an exam's PDF: 409, it goes with the exam) |
+| `/api/v1/exams/**`, `/api/v1/practice/**` | OWNER, ASSISTANT, STUDENT | exams, key, submissions, practice: the table in [EXAM_PLAN.md](EXAM_PLAN.md) slice 1c |
 | `POST /api/v1/ask` | members of a formation, rate-limited | `{question, fileId?}` → an answer from the course documents |
 | `GET /actuator/health`, `/actuator/prometheus` | public (restrict before deploying) | health (db, redis, analysisService), metrics |
 
@@ -78,7 +79,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 ### 2.3 Data
 
-The schema is created by **Flyway** (`backend/src/main/resources/db/migration/V1__baseline.sql`) and
+The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`) and
 checked by Hibernate at startup (`ddl-auto=validate`). An entity change needs a new migration.
 
 | Table | Notes |
@@ -90,6 +91,11 @@ checked by Hibernate at startup (`ddl-auto=validate`). An entity change needs a 
 | `file_contents` | the bytes (`bytea`), same id as `files` |
 | `document_chunks` | COURSE files only: 500-word chunks (100 overlap), `embedding vector(1536)`, `tenant_id` |
 | `ask_interaction`, `ask_interaction_source` | each Q&A question: answer, outcome, the chunks given and which ones were used |
+| `exam` | a test: `status` (EXTRACTING / DRAFT / EXTRACTION_FAILED / PUBLISHED), `qcm_file_id` (test PDF), `correction_file_id` (answer PDF), `key_published_at` |
+| `exam_question` | PK (`exam_id`, `question_no` 1..n in the PDF's order), `source_no` (printed number), `context`, `stem`, `options` jsonb (2 to 6) |
+| `answer_key` | PK (`exam_id`, `question_no`), `correct_options` sorted letters ("AC"), `cancelled` |
+| `submission` | a student's first attempt, unique (`exam_id`, `student_id`); `answers` jsonb, `status`, `score`/`total` |
+| `practice_attempt` | retakes after a graded submission; at most one IN_PROGRESS per student and exam (partial unique index) |
 
 Ids are UUID strings (varchar).
 
@@ -106,8 +112,9 @@ Ids are UUID strings (varchar).
    `null` means the documents don't cover the question. Answers are cached 15 minutes. Caches are
    cleared at startup.
 
-QCM and CORRECTION files are never embedded, so they can't reach the Q&A. `DocumentService.store`
-already accepts them, for the exam endpoints of the next task.
+QCM and CORRECTION files are never embedded, so they can't reach the Q&A. They are stored by
+`ExamService` (PDF only) and read through the exam endpoints, which check the rules: a student gets
+the test PDF once the exam is published, the answer PDF once their own submission is graded.
 
 ## 3. Frontend (`my-react-app/src/`)
 
@@ -141,16 +148,17 @@ stays UP. It will parse DOCX QCM files later.
 | `MemberAccessTest` (web layer, real security chain) | 403 for STUDENT/ASSISTANT on members, 404 across formations |
 | `DocumentAccessTest` (web layer + real `DocumentService`) | 403 upload/delete for students, cross-tenant 404, correction hidden, only COURSE ingested, password-pending 403, SUPER_ADMIN has no documents |
 | `RefreshTokenServiceTest`, `LoginLinkServiceTest`, `RateLimiterTest`, `AskServiceTest` | rotation and reuse detection, link rules, rate limits, the citation line |
-| `BackendApplicationTests.contextLoads` | the whole context against real Postgres + Redis (needs `docker compose up -d postgres redis`) |
+| `AnswerNormaliserTest`, `GradingServiceTest` | answer letters, exact-match grading, cancelled questions |
+| `BackendApplicationTests.contextLoads` (`@Tag("db")`) | the whole context, Flyway and Hibernate's validation against real Postgres + Redis, database `formation_test` (README, Tests) |
 
 End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).
 
 ## 6. Known limits (next tasks)
 
-- Exams, submissions and practice: not built yet (DESIGN.md §4).
+- Exams: the backend core is built (EXAM_PLAN.md slice 1); extraction, the screens, the key from the answer PDF and the results come in slices 2 to 5.
 - The document viewer uses an iframe (no PDF on Android Chrome); use react-pdf there and on the exam screen.
-- Deleting a member deletes the account; once submissions exist, decide between blocking and
-  anonymising (DESIGN.md D-24).
+- Deleting a member deletes the account; a student who has a submission can't be deleted (409) until
+  blocking vs anonymising is decided (DESIGN.md D-24, EXAM_PLAN.md E-2).
 - No vector index on `document_chunks.embedding` (fine at this size; add HNSW when a formation has thousands of chunks).
 - Spring AI is the 1.0.0-M6 milestone; upgrading to GA renames the starters.
 - `spring.jpa.open-in-view` is on (Spring Boot's default).

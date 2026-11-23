@@ -82,7 +82,10 @@ Progress: **1a ✅** schema (V2, checked column by column against Hibernate's DD
 `db`-tagged tests now run against `formation_test`, and `contextLoads` passes against real Postgres
 for the first time. **1b ✅** repositories (tenant-scoped, exam row locks for key changes vs grading), `AnswerNormaliser`,
 `GradingService`, `RegradeService`, unit tests; deleting a student who has taken a test is refused
-(409) until E-2 is decided. 1c endpoints ☐, 1d tests ☐.
+(409) until E-2 is decided. **1c ✅** endpoints (`ExamController`, `AnswerKeyController`,
+`AttemptController`; services `ExamService`, `AnswerKeyService`, `AttemptService`); the generic
+`/api/v1/files` routes now give students course documents only and delete course documents only (an
+exam's PDFs are managed through the exam). 1d tests ☐.
 
 **1a. Migration `V2__exams.sql`** (tenant FKs as in V1):
 
@@ -150,14 +153,14 @@ gets 404 for an exam that isn't PUBLISHED)
 | `GET /api/v1/exams/{id}` | all members | the exam and its questions (no key) |
 | `PUT /api/v1/exams/{id}/questions` | OWNER, ASSISTANT | the whole list `[{from?, context, stem, options}]` in its new order; `from` (the old number) moves the key row with its question; 409 once a submission exists |
 | `POST /api/v1/exams/{id}/publish` | OWNER, ASSISTANT | DRAFT → PUBLISHED; needs ≥ 1 valid question |
-| `PUT /api/v1/exams/{id}/qcm-file` | OWNER, ASSISTANT | before publishing only; re-runs the extraction (slice 2) |
-| `DELETE /api/v1/exams/{id}` | OWNER, ASSISTANT | only while no submission exists (409 otherwise) |
-| `PUT /api/v1/exams/{id}/answer-pdf` (multipart) | OWNER, ASSISTANT | the answer PDF, stored as the correction document (kind CORRECTION). Slice 4 adds the draft key from its highlights |
-| `GET /api/v1/exams/{id}/qcm-file` | members | staff always; a student if the exam is PUBLISHED |
-| `GET /api/v1/exams/{id}/correction-file` | members | staff always; a student once their own submission is GRADED (rule 9) |
+| `PUT /api/v1/exams/{id}/test-pdf` (multipart `file`) | OWNER, ASSISTANT | before publishing only; re-runs the extraction (slice 2) |
+| `DELETE /api/v1/exams/{id}` | OWNER, ASSISTANT | before publishing only (409 otherwise; a published one waits for E-1), with its questions, key and PDFs |
+| `PUT /api/v1/exams/{id}/answer-pdf` (multipart `file`) | OWNER, ASSISTANT | the answer PDF, stored as the correction document (kind CORRECTION). Slice 4 adds the draft key from its highlights |
+| `GET /api/v1/exams/{id}/test-pdf` | members | inline PDF; staff always; a student if the exam is PUBLISHED |
+| `GET /api/v1/exams/{id}/answer-pdf` | members | inline PDF; staff always; a student once their own submission is GRADED (rule 9, 403 before; 404 if not uploaded) |
 | `GET /api/v1/exams/{id}/key` | members | staff always; a student once the key is published and their own submission is GRADED |
-| `PUT /api/v1/exams/{id}/key` | OWNER, ASSISTANT | `[{questionNo, correctOptions, cancelled}]`; re-grades if the key is published |
-| `POST /api/v1/exams/{id}/key/publish` | OWNER, ASSISTANT | needs a row for every question |
+| `PUT /api/v1/exams/{id}/key` | OWNER, ASSISTANT | `{rows: [{questionNo, correctOptions, cancelled}]}`, the whole key; once published every question needs a row, and the graded attempts are re-graded |
+| `POST /api/v1/exams/{id}/key/publish` | OWNER, ASSISTANT | needs the exam PUBLISHED and a row for every question; one-way |
 | `GET /api/v1/exams/{id}/submission` | STUDENT | own submission (404 if not started) |
 | `PUT /api/v1/exams/{id}/submission/answers` | STUDENT | `{answers: {"1":"AC"}}`, the whole map; creates the submission on first save; 409 once GRADED |
 | `POST /api/v1/exams/{id}/submission/grade` | STUDENT | 409 until the key is published; freezes it |

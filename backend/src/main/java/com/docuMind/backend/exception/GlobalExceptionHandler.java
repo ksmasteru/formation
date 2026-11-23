@@ -66,6 +66,13 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(errorFormat, HttpStatus.BAD_REQUEST);
     }
 
+    @ExceptionHandler(NotFoundException.class)
+    public ResponseEntity<ErrorFormat> handleNotFound(NotFoundException ex, WebRequest request)
+    {
+        ErrorFormat errorFormat = new ErrorFormat(LocalDateTime.now(), ex.getMessage(), request.getDescription(false));
+        return new ResponseEntity<>(errorFormat, HttpStatus.NOT_FOUND);
+    }
+
     // a file that doesn't exist, or belongs to another formation: the same 404
     @ExceptionHandler(FileNotFoundException.class)
     public ResponseEntity<ErrorFormat> handleFileNotFound(FileNotFoundException ex, WebRequest request)
