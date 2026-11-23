@@ -1,0 +1,96 @@
+// The "Entraînement" tab (DESIGN.md rule 5, D-44): the exams the student was graded on, each with
+// "S'entraîner" (a blank attempt, or the one still open) and its past scores; "Au hasard" picks one.
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ChevronRight, Dumbbell, History, Shuffle } from "lucide-react";
+import Layout from "../Layout";
+import { apiClient } from "../apiClient";
+import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
+import { Button } from "@/components/ui/button";
+import { Score } from "../components/exam";
+import { dateTime } from "../lib/exams";
+import { plural, serverMessage } from "../lib/format";
+
+export default function PracticePage() {
+    const navigate = useNavigate();
+    const [progress, setProgress] = useState(null);
+    const [error, setError] = useState(null);
+    const [busy, setBusy] = useState(null);
+    const [open, setOpen] = useState(null);
+
+    const load = useCallback(() => {
+        apiClient.get("/api/v1/me/progress").then((r) => { setError(null); setProgress(r.data); })
+            .catch((e) => setError(serverMessage(e, "L'entraînement n'a pas pu être chargé.")));
+    }, []);
+    useEffect(load, [load]);
+
+    const start = async (examId) => {
+        setBusy(examId ?? "random");
+        try {
+            const { data } = examId
+                ? await apiClient.post(`/api/v1/exams/${examId}/practice`).then((r) => ({ data: { examId, attempt: r.data } }))
+                : await apiClient.post("/api/v1/practice/random");
+            navigate(`/entrainement/${data.examId}/${data.attempt.id}`);
+        } catch (e) {
+            setError(serverMessage(e, "L'entraînement n'a pas pu commencer."));
+            setBusy(null);
+        }
+    };
+
+    const exams = progress?.rows.filter((r) => r.submission?.status === "GRADED") ?? [];
+    return (
+        <Layout active="practice">
+            <PageHeader title="Entraînement" subtitle="Repassez les tests déjà corrigés autant de fois que vous voulez. Seul vous voyez ces notes." />
+            {exams.length > 0 && (
+                <Button className="mt-4 w-full sm:w-auto" onClick={() => start(null)} disabled={busy != null}>
+                    <Shuffle aria-hidden="true" />Au hasard
+                </Button>
+            )}
+            <div className="mt-5 space-y-3">
+                {error && <ErrorBanner message={error} onRetry={load} />}
+                {!progress && !error && <ListSkeleton />}
+                {progress && exams.length === 0 && (
+                    <EmptyState icon={<Dumbbell className="size-5" />} title="Rien à repasser pour l'instant"
+                        hint="Un test apparaît ici une fois que vous l'avez passé et fait corriger dans l'onglet Examens." />
+                )}
+                {exams.map((r) => (
+                    <article key={r.examId} className="rounded-lg border bg-card p-4">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <Link to={`/examens/${r.examId}/rapport`} className="font-medium text-foreground hover:underline">{r.title}</Link>
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Note officielle <Score score={r.submission.score} total={r.submission.total} className="text-xs" />
+                                </p>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                    {r.practiceCount === 0 ? "Pas encore d'entraînement"
+                                        : <>{r.practiceCount} {plural(r.practiceCount, "entraînement")} · meilleur <Score score={r.practiceBest.score} total={r.practiceBest.total} className="text-xs" /></>}
+                                </p>
+                            </div>
+                            <Button size="sm" onClick={() => start(r.examId)} disabled={busy != null}><Dumbbell aria-hidden="true" />S'entraîner</Button>
+                        </div>
+                        {r.practiceCount > 0 && (
+                            <div className="mt-3 border-t pt-2">
+                                <button type="button" onClick={() => setOpen(open === r.examId ? null : r.examId)}
+                                    className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" aria-expanded={open === r.examId}>
+                                    <History className="size-3.5" aria-hidden="true" />Historique
+                                </button>
+                                {open === r.examId && (
+                                    <ul className="mt-2 divide-y">
+                                        {[...r.practice].reverse().map((p) => (
+                                            <li key={p.attemptId}>
+                                                <Link to={`/entrainement/${r.examId}/${p.attemptId}/rapport`} className="flex items-center justify-between gap-3 py-2 text-sm hover:bg-accent">
+                                                    <span className="text-muted-foreground">{dateTime(p.gradedAt)}</span>
+                                                    <span className="flex items-center gap-2"><Score score={p.score} total={p.total} /><ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" /></span>
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        )}
+                    </article>
+                ))}
+            </div>
+        </Layout>
+    );
+}

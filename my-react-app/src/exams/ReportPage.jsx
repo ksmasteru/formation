@@ -1,0 +1,90 @@
+// The report after "Me corriger" (DESIGN.md rule 4, D-43): the score, then every question with the
+// student's choices and the correct ones; "Mes erreurs" keeps the wrong and blank ones. Three uses:
+// the student's submission (/examens/:id/rapport), a practice attempt
+// (/entrainement/:examId/:attemptId/rapport), and a student's answers for the trainer
+// (/tests/:id/resultats/:studentId).
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Dumbbell } from "lucide-react";
+import Layout from "../Layout";
+import { apiClient } from "../apiClient";
+import { ErrorBanner, ListSkeleton } from "../components/page";
+import { Button } from "@/components/ui/button";
+import { PdfButton, ReportView } from "../components/exam";
+import { dateTime } from "../lib/exams";
+import { serverMessage } from "../lib/format";
+
+export default function ReportPage({ kind = "submission" }) {
+    const params = useParams();
+    const examId = kind === "practice" ? params.examId : params.id;
+    const navigate = useNavigate();
+    const [report, setReport] = useState(null);
+    const [exam, setExam] = useState(null);
+    const [error, setError] = useState(null);
+    const [starting, setStarting] = useState(false);
+
+    const path = {
+        submission: `/api/v1/exams/${examId}/submission/report`,
+        practice: `/api/v1/practice/${params.attemptId}/report`,
+        staff: `/api/v1/exams/${examId}/results/${params.studentId}`,
+    }[kind];
+
+    const load = useCallback(() => {
+        Promise.all([apiClient.get(path), apiClient.get(`/api/v1/exams/${examId}`)])
+            .then(([r, e]) => { setError(null); setReport(r.data); setExam(e.data); })
+            .catch((err) => setError(serverMessage(err, "Le rapport n'a pas pu être chargé.")));
+    }, [path, examId]);
+    useEffect(load, [load]);
+
+    const practise = async () => {
+        setStarting(true);
+        try {
+            const { data } = await apiClient.post(`/api/v1/exams/${examId}/practice`);
+            navigate(`/entrainement/${examId}/${data.id}`);
+        } catch (err) {
+            setError(serverMessage(err, "L'entraînement n'a pas pu commencer."));
+            setStarting(false);
+        }
+    };
+
+    const back = kind === "staff" ? { to: `/tests/${examId}/resultats`, label: "Résultats du test" }
+        : kind === "practice" ? { to: "/entrainement", label: "Entraînement" } : { to: "/entrainement", label: "Entraînement" };
+    const graded = report?.attempt?.status === "GRADED";
+    return (
+        <Layout active={kind === "staff" ? "tests" : kind === "practice" ? "practice" : "exams"}>
+            <Link to={back.to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+                <ArrowLeft className="size-4" aria-hidden="true" />{back.label}
+            </Link>
+            {error && <div className="mt-4"><ErrorBanner message={error} onRetry={load} /></div>}
+            {!report && !error && <div className="mt-4"><ListSkeleton /></div>}
+            {report && (
+                <>
+                    <header className="mt-3">
+                        <p className="text-xs font-medium uppercase tracking-wide text-primary">
+                            {kind === "practice" ? "Entraînement corrigé" : kind === "staff" ? "Copie de l'étudiant" : "Examen corrigé"}
+                        </p>
+                        <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{report.title}</h1>
+                        <p className="mt-1 text-sm text-muted-foreground">
+                            {graded ? `Corrigé le ${dateTime(report.attempt.gradedAt)}` : "En cours : l'étudiant n'a pas encore demandé sa correction."}
+                        </p>
+                    </header>
+                    <div className="mt-5">
+                        <ReportView report={report} actions={
+                            <>
+                                {kind !== "staff" && (
+                                    <Button size="sm" onClick={practise} disabled={starting}>
+                                        <Dumbbell aria-hidden="true" />{kind === "practice" ? "Recommencer" : "S'entraîner sur ce test"}
+                                    </Button>
+                                )}
+                                <PdfButton path={`/api/v1/exams/${examId}/test-pdf`} title={report.title} label="Sujet" />
+                                {exam?.hasAnswerPdf && (graded || kind === "staff") && (
+                                    <PdfButton path={`/api/v1/exams/${examId}/answer-pdf`} title={`${report.title} : corrigé`} label="Corrigé (PDF)" />
+                                )}
+                            </>
+                        } />
+                    </div>
+                </>
+            )}
+        </Layout>
+    );
+}

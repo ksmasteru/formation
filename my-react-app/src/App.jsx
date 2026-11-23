@@ -12,6 +12,15 @@ import FirstPassword from "./FirstPassword";
 import Account from "./Account";
 import Members from "./Members";
 import MemberProfile from "./MemberProfile";
+import StudentExams from "./exams/StudentExams";
+import AttemptPage from "./exams/AttemptPage";
+import ReportPage from "./exams/ReportPage";
+import PracticePage from "./exams/PracticePage";
+import ProgressPage from "./exams/ProgressPage";
+import StaffExams from "./exams/StaffExams";
+import ExamEditor from "./exams/ExamEditor";
+import ExamResults from "./exams/ExamResults";
+import Dashboard from "./exams/Dashboard";
 import { canOpen, homeFor } from "./roleTabs";
 import { pdfjs} from "react-pdf";
 
@@ -54,6 +63,20 @@ export default function App() {
           <Route path="/compte" element={<ProtectedRoute><Account/></ProtectedRoute>}/>
           <Route path="/members" element={<ProtectedRoute><Members/></ProtectedRoute>}/>
           <Route path="/members/:id" element={<ProtectedRoute><MemberProfile/></ProtectedRoute>}/>
+          {/* students: exams, practice, progress (DESIGN.md rule 12) */}
+          <Route path="/examens" element={<ProtectedRoute><StudentExams /></ProtectedRoute>} />
+          <Route path="/examens/:id" element={<ProtectedRoute><AttemptPage /></ProtectedRoute>} />
+          <Route path="/examens/:id/rapport" element={<ProtectedRoute><ReportPage kind="submission" /></ProtectedRoute>} />
+          <Route path="/entrainement" element={<ProtectedRoute><PracticePage /></ProtectedRoute>} />
+          <Route path="/entrainement/:examId/:attemptId" element={<ProtectedRoute><AttemptPage practice /></ProtectedRoute>} />
+          <Route path="/entrainement/:examId/:attemptId/rapport" element={<ProtectedRoute><ReportPage kind="practice" /></ProtectedRoute>} />
+          <Route path="/progression" element={<ProtectedRoute><ProgressPage /></ProtectedRoute>} />
+          {/* trainer and assistants: tests, results, dashboard */}
+          <Route path="/tableau-de-bord" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+          <Route path="/tests" element={<ProtectedRoute><StaffExams /></ProtectedRoute>} />
+          <Route path="/tests/:id" element={<ProtectedRoute><ExamEditor /></ProtectedRoute>} />
+          <Route path="/tests/:id/resultats" element={<ProtectedRoute><ExamResults /></ProtectedRoute>} />
+          <Route path="/tests/:id/resultats/:studentId" element={<ProtectedRoute><ReportPage kind="staff" /></ProtectedRoute>} />
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
       </BrowserRouter>

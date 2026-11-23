@@ -190,7 +190,8 @@ slice 4's first item) came with it: it finds the exam's own stems and options in
 lines by their text, so no layout rule, and reads Word's yellow shapes and readers' Highlight
 annotations; it fills the draft key on upload, or at the end of the reading when the answer PDF came
 first. Tests: `QcmTextTest`, `QcmExtractionServiceTest` (mocked `ChatModel`), `AnswerPdfKeyReaderTest`,
-`ExamFlowTest` (real PDF → questions → answer PDF → key). 2b review screen ☐.
+`ExamFlowTest` (real PDF → questions → answer PDF → key). **2b ✅** review screen (`ExamEditor`: the cards next to the PDF on a wide screen, a sheet on a phone;
+warnings; topics; publish), with the key tab (answer PDF, ticks, cancel, publish) of slice 4.
 
 **2a. `QcmExtractionService`** (`@Async` on its own small executor), started **after** the exam is
 committed (`@TransactionalEventListener(AFTER_COMMIT)`):
@@ -247,7 +248,8 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
 | `GET /api/v1/me/progress` | per published exam: the submission (status, score, total, graded at) and the graded practice attempts (count, best, last, every score in order) |
 | `POST /api/v1/practice/random` | an open attempt on a random graded exam, not the last one practised when there is a choice; 409 if no exam is graded yet |
 
-**3b. UI**, tabs in the student navigation: **Examens**, **Entraînement**, **Ma progression**.
+**3b. UI** ✅, tabs in the student navigation (a bottom bar on a phone): **Examens**, **Entraînement**,
+**Ma progression** (`my-react-app/src/exams/`).
 
 - **Tests list** (`/tests`): published exams with "à faire / en cours / corrigé (score)".
 - **Exam screen** (`/tests/:id`): one card per question (context, stem, checkboxes A…), a sticky
@@ -277,6 +279,7 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
 - **Results** (`/tests/:id/resultats`): score per student, "en cours" or "non commencé"; a student's
   answers next to the key; the error rate per question (GRADED submissions only) with the question's
   text, worst first.
+- UI ✅ `ExamResults` (`/tests/:id/resultats`), `ReportPage` for a student's copy, `Dashboard`.
 - **Dashboard** (`/tableau-de-bord`, D-45): per exam (participation, average, questions worst first
   with % wrong and the most chosen wrong option) and per topic across exams.
 

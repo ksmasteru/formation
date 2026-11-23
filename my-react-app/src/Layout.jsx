@@ -34,9 +34,10 @@ export function TopBar({ active }) {
         </span>
       </Link>
       <nav className="flex flex-wrap items-center gap-x-5" aria-label="Navigation principale">
-        {/* each role sees its own links (roleTabs.js), like the mobile app's tabs; coming pages have no link yet */}
+        {/* each role sees its own links (roleTabs.js); on a phone, students have them in the bottom bar */}
         {tabsFor(user?.role).filter((page) => NAV_LINKS[page].to).map((page) => (
-          <Link key={page} to={NAV_LINKS[page].to} aria-current={active === page ? "page" : undefined} className={linkClass(page)}>
+          <Link key={page} to={NAV_LINKS[page].to} aria-current={active === page ? "page" : undefined}
+            className={`${linkClass(page)} ${BOTTOM_BAR_ROLES.includes(user?.role) ? "max-sm:hidden" : ""}`}>
             {NAV_LINKS[page].label}
           </Link>
         ))}
@@ -55,6 +56,32 @@ export function TopBar({ active }) {
   );
 }
 
+// the roles that get a bottom tab bar on a phone, like a mobile app (students, mostly on their phone)
+const BOTTOM_BAR_ROLES = ["STUDENT"];
+
+function BottomBar({ active }) {
+  const { user } = useAuth();
+  const pages = tabsFor(user?.role).filter((page) => NAV_LINKS[page].to);
+  return (
+    <nav aria-label="Navigation principale"
+      className="fixed inset-x-0 bottom-0 z-20 grid border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden"
+      style={{ gridTemplateColumns: `repeat(${pages.length}, minmax(0, 1fr))` }}>
+      {pages.map((page) => {
+        const { to, label, icon: Icon } = NAV_LINKS[page];
+        const current = active === page;
+        return (
+          <Link key={page} to={to} aria-current={current ? "page" : undefined}
+            className={`flex flex-col items-center gap-0.5 px-1 py-2 text-[11px] leading-tight outline-none focus-visible:bg-accent ${
+              current ? "font-medium text-primary" : "text-muted-foreground"}`}>
+            <Icon className="size-5" aria-hidden="true" />
+            <span className="w-full truncate text-center">{label}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
 // Full-page wrapper used by authenticated pages. The roles in SIDEBAR_ROLES get the intranet
 // frame (AppShell.jsx); the others the TopBar over a scrollable content area.
 // wide: opt-in wider content area (e.g. the A4 forms page); other pages keep max-w-2xl
@@ -69,9 +96,10 @@ export default function Layout({ active, wide = false, full = false, children })
   return (
     <div className="min-h-screen bg-background font-ui text-foreground">
       <TopBar active={active} />
-      <main className={`mx-auto ${width} px-4 py-10`}>
+      <main className={`mx-auto ${width} px-4 py-10 ${BOTTOM_BAR_ROLES.includes(user?.role) ? "max-sm:pb-24 max-sm:pt-6" : ""}`}>
         {children}
       </main>
+      {BOTTOM_BAR_ROLES.includes(user?.role) && <BottomBar active={active} />}
     </div>
   );
 }
