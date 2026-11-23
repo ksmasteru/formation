@@ -26,11 +26,11 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 | Package | Contents |
 |---|---|
-| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions and practice) |
-| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `AnswerKeyService`, `AttemptService`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
+| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV) |
+| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` + `QcmText` (questions from the test PDF), `AnswerPdfKeyReader` (key from the answer PDF's highlights), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
 | `security/` | `JwtService`, `JwtAuthenticationFilter`, `AuthUser`, `CurrentUser`, refresh tokens (`RefreshToken*`), login links (`LoginLink*`) |
 | `config/` | `SecurityConfig`, `RateLimiter`, `PasswordChangeInterceptor`, `WebMvcConfig`, `AsyncConfig`, `RedisCacheConfig`, `CacheResetOnStartup`, `AnalysisServiceHealthIndicator` |
-| `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`, `Exam`, `ExamQuestion`, `AnswerKey`, `Submission`, `PracticeAttempt`; superclasses `TenantOwned`, `BaseAttempt`; DTOs `AccountForms`, `ExamForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict`, `ExamStatus`, `AttemptStatus` |
+| `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`, `Exam`, `ExamQuestion`, `AnswerKey`, `Submission`, `PracticeAttempt`; superclasses `TenantOwned`, `BaseAttempt`; DTOs `AccountForms`, `ExamForms`, `ResultForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict`, `ExamStatus`, `AttemptStatus` |
 | `repository/` | Spring Data repositories, every lookup scoped by tenant |
 | `exception/` | `GlobalExceptionHandler` maps the app's exceptions to HTTP codes (`ErrorFormat` body: `message`, `errors` for field errors) |
 | `metrics/` | `RagMetrics` (Prometheus counters and timers), cache hit/miss through `MetricsCacheManager` |
@@ -79,7 +79,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 ### 2.3 Data
 
-The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`) and
+The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`, `V3__topics_and_warnings.sql`) and
 checked by Hibernate at startup (`ddl-auto=validate`). An entity change needs a new migration.
 
 | Table | Notes |
@@ -135,6 +135,15 @@ The UI is in French. `react-pdf` / `pdfjs-dist` are configured (worker URL in `A
 coming exam screen (Android Chrome doesn't render PDFs in an iframe, DESIGN D-23). The document
 viewer still uses an iframe.
 
+### 3.1 Exams (`my-react-app/src/exams/`, shared parts in `components/exam.jsx`, `lib/exams.js`)
+
+Students (a bottom tab bar on a phone): `StudentExams` (/examens), `AttemptPage` (answering, for the
+submission and practice; autosave one save at a time), `ReportPage` (the report after "Me corriger",
+also the trainer's view of a student's copy), `PracticePage` (/entrainement, "Au hasard"),
+`ProgressPage` (/progression). Trainer and assistants: `StaffExams` (/tests), `ExamEditor`
+(/tests/:id: questions next to the PDF, key tab), `ExamResults` (/tests/:id/resultats), `Dashboard`
+(/tableau-de-bord). PDFs are shown with react-pdf (`PdfPages`), fetched with the bearer token.
+
 ## 4. FastAPI (`analysis-service/`)
 
 `main.py` serves `GET /health` only. The backend calls it through `AnalysisServiceClient` (2 s
@@ -156,7 +165,8 @@ End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).
 
 ## 6. Known limits (next tasks)
 
-- Exams: the backend core is built (EXAM_PLAN.md slice 1); extraction, the screens, the key from the answer PDF and the results come in slices 2 to 5.
+- Exams: built (EXAM_PLAN.md slices 1 to 4). Open: the dev seed (slice 5), E-1 to E-6 (deleting a published exam or a student who took one, long exams, figures). A question's topic can't change once a student has started (it goes with the question edits).
+- Scanned PDFs are not read (no OCR): the trainer exports the Word file to PDF, or enters the questions by hand.
 - The document viewer uses an iframe (no PDF on Android Chrome); use react-pdf there and on the exam screen.
 - Deleting a member deletes the account; a student who has a submission can't be deleted (409) until
   blocking vs anonymising is decided (DESIGN.md D-24, EXAM_PLAN.md E-2).

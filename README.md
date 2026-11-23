@@ -11,8 +11,12 @@ against the trainer's answer key. One formation = one tenant.
 - How it was stripped down from DocuMind: [docs/REFACTOR_PLAN.md](docs/REFACTOR_PLAN.md)
 - End-to-end check: [docs/SMOKE_TEST.md](docs/SMOKE_TEST.md)
 
-**Status:** accounts, formations, members, login links, course documents and the Q&A work. The
-exams (submissions, practice, grading) are the next task.
+**Status:** accounts, formations, members, login links, course documents and the Q&A work, and so do
+the exams: the trainer uploads the test PDF (its questions are read by the app, then checked and
+published) and the answer PDF (its yellow highlights fill the key); students answer in the app, get
+graded with a report of their mistakes, practise again, and follow their progress; the trainer sees
+each student's answers and a dashboard of where students fail. Still to do: the dev seed (EXAM_PLAN.md
+slice 5) and the decisions E-1 to E-6.
 
 ## Stack
 
