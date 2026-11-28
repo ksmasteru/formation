@@ -10,4 +10,7 @@ import com.docuMind.backend.model.Tenant;
 @Repository
 public interface TenantRepository extends JpaRepository<Tenant, String> {
     List<Tenant> findAllByOrderByCreatedAtDesc();
+
+    // the dev seed only (seed/DevSeed): it runs outside a request, so it finds its formation by name
+    List<Tenant> findByName(String name);
 }

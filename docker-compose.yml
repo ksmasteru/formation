@@ -26,6 +26,9 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       ANALYSIS_HOST: http://analysis-service:8001
+      # blank = no profile. "dev-seed" adds the invented demo exam at startup (docs/EXAM_PLAN.md
+      # slice 5): SPRING_PROFILES_ACTIVE=dev-seed docker compose up -d backend (or a line in .env)
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
     ports:
       - "8180:8080"
 

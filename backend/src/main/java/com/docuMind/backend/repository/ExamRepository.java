@@ -24,6 +24,9 @@ public interface ExamRepository extends JpaRepository<Exam, String> {
 
     List<Exam> findByTenantIdAndStatusOrderByPublishedAtDesc(String tenantId, ExamStatus status);
 
+    // the dev seed's idempotence check (seed/DevSeed)
+    Optional<Exam> findFirstByTenantIdAndTitle(String tenantId, String title);
+
     // The exam row locked until the transaction ends. A key change (rule 7) takes it for writing and
     // grading takes it for reading, so a submission graded during a key change is graded with the new
     // key or re-graded by it, never left with the old one.

@@ -3,7 +3,7 @@
 Multi-tenant exam-prep platform for Moroccan nursing trainings ("formations"): one formation = one
 tenant; roles SUPER_ADMIN, OWNER (trainer), ASSISTANT, STUDENT. Course documents + a RAG Q&A over
 them work, and so do the exams (extracted questions, key from the answer PDF, submissions, practice,
-reports, progress, results, dashboard; docs/EXAM_PLAN.md). Open: dev seed, E-1 to E-6.
+reports, progress, results, dashboard; docs/EXAM_PLAN.md). A `dev-seed` profile adds an invented demo exam (README.md). Open: E-1 to E-6.
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before building features.** It holds the product rules,
 the domain model and the decisions log. If you change a decision, update DESIGN.md (design +

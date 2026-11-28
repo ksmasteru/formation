@@ -15,8 +15,8 @@ against the trainer's answer key. One formation = one tenant.
 the exams: the trainer uploads the test PDF (its questions are read by the app, then checked and
 published) and the answer PDF (its yellow highlights fill the key); students answer in the app, get
 graded with a report of their mistakes, practise again, and follow their progress; the trainer sees
-each student's answers and a dashboard of where students fail. Still to do: the dev seed (EXAM_PLAN.md
-slice 5) and the decisions E-1 to E-6.
+each student's answers and a dashboard of where students fail. A `dev-seed` profile adds an invented
+demo exam. Still to do: the decisions E-1 to E-6 (EXAM_PLAN.md §5).
 
 ## Stack
 
@@ -59,6 +59,14 @@ Docker Compose.
    ```
    Then log in at http://localhost:5273. **Formations** creates a formation with its trainer
    (OWNER), who creates the students and assistants (**Membres**).
+4. **Demo exam** (optional, no OpenAI call): with a formation named "Formation de test", its owner
+   and a student `student@gmail.com`, start the backend once with the `dev-seed` profile:
+   ```bash
+   SPRING_PROFILES_ACTIVE=dev-seed docker compose up -d backend
+   ```
+   It adds "Test de démonstration (dev-seed)": published, its key published (one question
+   cancelled), and the student's submission graded. Later starts with the profile add nothing
+   more; the backend log says `dev-seed:` and what it did (EXAM_PLAN.md slice 5).
 
 ## Tests
 

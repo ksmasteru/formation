@@ -34,6 +34,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 | `repository/` | Spring Data repositories, every lookup scoped by tenant |
 | `exception/` | `GlobalExceptionHandler` maps the app's exceptions to HTTP codes (`ErrorFormat` body: `message`, `errors` for field errors) |
 | `metrics/` | `RagMetrics` (Prometheus counters and timers), cache hit/miss through `MetricsCacheManager` |
+| `seed/` | `DevSeed` (profile `dev-seed` only: the invented `DemoExam`, published with its key and a graded submission, in an existing formation; EXAM_PLAN.md slice 5) |
 
 ### 2.1 Endpoints
 
@@ -159,13 +160,14 @@ stays UP. It will parse DOCX QCM files later.
 | `RefreshTokenServiceTest`, `LoginLinkServiceTest`, `RateLimiterTest`, `AskServiceTest` | rotation and reuse detection, link rules, rate limits, the citation line |
 | `AnswerNormaliserTest`, `GradingServiceTest` | answer letters, exact-match grading, cancelled questions |
 | `ExamFlowTest` (`@Tag("db")`, HTTP against `formation_test`) | the exam flow, roles, cross-tenant 404, rule 9, practice, re-grade, question locks, concurrent first saves |
+| `DemoExamTest`, `DevSeedTest` (`@Tag("db")`) | the dev seed's content and PDF; seeded once only, seen through the student's and the owner's endpoints |
 | `BackendApplicationTests.contextLoads` (`@Tag("db")`) | the whole context, Flyway and Hibernate's validation against real Postgres + Redis, database `formation_test` (README, Tests) |
 
 End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).
 
 ## 6. Known limits (next tasks)
 
-- Exams: built (EXAM_PLAN.md slices 1 to 4). Open: the dev seed (slice 5), E-1 to E-6 (deleting a published exam or a student who took one, long exams, figures). A question's topic can't change once a student has started (it goes with the question edits).
+- Exams: built (EXAM_PLAN.md slices 1 to 5). Open: E-1 to E-6 (deleting a published exam or a student who took one, long exams, figures). A question's topic can't change once a student has started (it goes with the question edits).
 - Scanned PDFs are not read (no OCR): the trainer exports the Word file to PDF, or enters the questions by hand.
 - The document viewer uses an iframe (no PDF on Android Chrome); use react-pdf there and on the exam screen.
 - Deleting a member deletes the account; a student who has a submission can't be deleted (409) until

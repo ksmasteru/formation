@@ -305,6 +305,18 @@ A `dev-seed` Spring profile (`CommandLineRunner`, never active by default) that 
 a QCM PDF built from the same text, and a graded submission for `student@gmail.com`. No OpenAI call.
 Idempotent: it does nothing if the exam already exists.
 
+Progress: **✅** `seed/DevSeed` (the runner, `@Profile("dev-seed")`) and `seed/DemoExam` (the content
+and its PDF). "Test de démonstration (dev-seed)": 10 questions on 6 topics (two of them, Glycémie and
+Oxygénation, already used by the demo exams), a clinical case shared by questions 5 and 6, 4 or 5
+options, multi-answer questions; question 7 is cancelled in the key (two options give the same
+pressure in two units); the student's submission is graded 6 / 9 (6 right, 2 wrong, 1 blank).
+The formation, its owner and the student must already exist (`app.dev-seed.formation`,
+`app.dev-seed.student`, defaults as above): the seed creates no account, and logs why it did nothing
+otherwise. Run it with `SPRING_PROFILES_ACTIVE=dev-seed docker compose up -d backend` (compose passes
+the variable through, blank by default). Tests: `DemoExamTest` (the content holds together, the PDF
+prints it word for word), `DevSeedTest` (`@Tag("db")`: seeded once only, then seen through the
+student's and the owner's endpoints; nothing when the formation or the student is missing).
+
 ## 3. Housekeeping (small, first commits of slice 1)
 
 - **H1.** ✅ Frontend images on `node:24-alpine` (npm 11, like the Mac). The dev container's npm 10 drops
