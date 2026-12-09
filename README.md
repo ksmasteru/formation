@@ -12,8 +12,9 @@ against the trainer's answer key. One formation = one tenant.
 - End-to-end check: [docs/SMOKE_TEST.md](docs/SMOKE_TEST.md)
 
 **Status:** accounts, formations, members, login links, course documents and the Q&A work, and so do
-the exams: the trainer uploads the test PDF (its questions are read by the app, then checked and
-published) and the answer PDF (its yellow highlights fill the key); students answer in the app, get
+the exams: the trainer uploads one PDF or Word file, ideally in the standard format with a RÉPONSES
+section (read by code; any other layout is read by the AI), checks each question with its answer, then publishes;
+students answer in the app (they never get the PDF), get
 graded with a report of their mistakes, practise again, and follow their progress; the trainer sees
 each student's answers and a dashboard of where students fail. A `dev-seed` profile adds an invented
 demo exam. Still to do: the decisions E-1 to E-6 (EXAM_PLAN.md §5).
@@ -58,7 +59,8 @@ Docker Compose.
      -d '{"admin_key":"<ADMIN_KEY from .env>","firstName":"…","lastName":"…","email":"…","password":"…"}'
    ```
    Then log in at http://localhost:5273. **Formations** creates a formation with its trainer
-   (OWNER), who creates the students and assistants (**Membres**).
+   (OWNER), who creates the assistants (**Membres**). The students are created by the SUPER_ADMIN on
+   the same page, each one assigned to a formation.
 4. **Demo exam** (optional, no OpenAI call): with a formation named "Formation de test", its owner
    and a student `student@gmail.com`, start the backend once with the `dev-seed` profile:
    ```bash
@@ -67,6 +69,29 @@ Docker Compose.
    It adds "Test de démonstration (dev-seed)": published, its key published (one question
    cancelled), and the student's submission graded. Later starts with the profile add nothing
    more; the backend log says `dev-seed:` and what it did (EXAM_PLAN.md slice 5).
+5. **The platform's question bank** (DESIGN.md D-66) is loaded at every start from
+   `backend/src/main/resources/platform-bank/*.json`, with no action needed: new questions are
+   added, those already there are kept (the log says `Banque de la plateforme, … : N ajoutées`).
+   To give answers, add `"answer": "AC"` (or `"a, c"`, `["A", "C"]`) to a question in the file and
+   restart the backend; to add questions, drop another file in the same format there.
+
+## Share the production build (ngrok)
+
+The web app's production build, served on port 4273 by `vite preview`, which also passes `/api` to
+the backend (so one address is enough):
+
+```bash
+docker compose up -d postgres redis backend      # the API and its data
+cd my-react-app && npm run demo                  # build, then serve on http://localhost:4273
+ngrok http --url=<your-domain>.ngrok-free.dev 4273   # in another terminal
+```
+
+- The backend accepts the browser's calls only from known addresses: put the tunnel's address in
+  `.env` as `FRONT_END_URL=https://<your-domain>.ngrok-free.dev`, then
+  `docker compose up -d --force-recreate backend`. A free static ngrok domain keeps it the same.
+- `vite.config.js` lets ngrok's hostnames reach the preview (`preview.allowedHosts`).
+- Through the tunnel every visitor reaches the backend from the same address, so the login limit
+  (`app.rate-limit.login-per-minute`, 10) is shared: raise it before a whole class logs in at once.
 
 ## Tests
 

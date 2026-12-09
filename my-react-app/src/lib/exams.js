@@ -93,3 +93,27 @@ export function useAutosave(save, delay = 700) {
     useEffect(() => () => clearTimeout(timer.current), []);
     return { state, schedule, saveNow };
 }
+
+// ---- when the results go out (D-64) ----
+
+// an ISO time as a datetime-local input's value, in the viewer's time zone ("2026-12-12T18:00")
+export function localInput(iso) {
+    const d = new Date(iso);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// the default date offered: tomorrow at 18:00
+export function tomorrowAt18() {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(18, 0, 0, 0);
+    return localInput(d.toISOString());
+}
+
+// a choice { mode: "now" | "at", at: datetime-local value }: complete, and a date to come
+export const resultsValid = (choice) =>
+    choice.mode === "now" || (choice.mode === "at" && Boolean(choice.at) && new Date(choice.at).getTime() > Date.now());
+
+// the request body: { now: true } or { at: ISO }
+export const resultsBody = (choice) => (choice.mode === "now" ? { now: true } : { at: new Date(choice.at).toISOString() });

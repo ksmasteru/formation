@@ -88,7 +88,8 @@ class DevSeedTest {
             .andExpect(jsonPath("$.rows[4].context").value(DemoExam.QUESTIONS.get(4).context()));
         as(student, get("/api/v1/exams/" + exam + "/key")).andExpect(status().isOk())
             .andExpect(jsonPath("$.published").value(true));
-        as(student, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isOk())
+        as(student, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isForbidden());   // staff only (D-51)
+        as(owner, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isOk())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PDF));
 
         as(owner, get("/api/v1/exams/" + exam + "/results")).andExpect(status().isOk())

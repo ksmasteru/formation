@@ -18,7 +18,7 @@ import jakarta.persistence.MappedSuperclass;
 
 // What a Submission and a PracticeAttempt share (DESIGN §4): a student's answers to one exam,
 // {"1":"AC", "2":"B"} (sorted letters, blank questions left out), graded once with GradingService.
-// IN_PROGRESS → GRADED, then frozen.
+// IN_PROGRESS → GRADED (a submission goes through SUBMITTED, sent by the student), frozen once sent.
 @MappedSuperclass
 public abstract class BaseAttempt extends TenantOwned {
 
@@ -78,6 +78,11 @@ public abstract class BaseAttempt extends TenantOwned {
     // a new map each time, so Hibernate sees the change
     public void setAnswers(Map<String, String> answers) {
         this.answers = new HashMap<>(answers);
+    }
+
+    // a submission sent by the student (Submission.submit)
+    protected void markSubmitted() {
+        this.status = AttemptStatus.SUBMITTED;
     }
 
     public void grade(int score, int total) {

@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import com.docuMind.backend.model.CourseForms.ThemeView;
 import com.docuMind.backend.model.ExamForms.AttemptView;
 
 // Response bodies of the reports, the progress and the trainer's results and dashboard (docs/DESIGN.md
@@ -37,19 +38,26 @@ public final class ResultForms {
 
     // ---- the trainer's results ----
 
-    public enum StudentStatus { NOT_STARTED, IN_PROGRESS, GRADED }
+    // SUBMITTED: sent by the student, waiting for the key (D-57); ordered from the least advanced
+    public enum StudentStatus { NOT_STARTED, IN_PROGRESS, SUBMITTED, GRADED }
 
     public record StudentResult(String studentId, String name, String email, StudentStatus status,
-                                Integer score, Integer total, Instant gradedAt) {}
+                                Integer score, Integer total, Instant submittedAt, Instant gradedAt) {}
 
+    // submitted: sent and waiting for the key (not counting the graded ones)
     public record ExamResults(String examId, String title, boolean keyPublished, int students, int graded,
-                              int inProgress, Double averagePercent, List<StudentResult> rows) {}
+                              int submitted, int inProgress, Double averagePercent, List<StudentResult> rows) {}
 
     public record StudentExamResult(String examId, String title, Instant publishedAt, StudentStatus status,
-                                    Integer score, Integer total, Instant gradedAt) {}
+                                    Integer score, Integer total, Instant submittedAt, Instant gradedAt) {}
 
-    public record StudentResults(String studentId, String name, String email, int graded, Double averagePercent,
-                                 List<StudentExamResult> exams) {}
+    // published: the formation's published exams; submitted: those this student sent (graded included)
+    public record StudentResults(String studentId, String name, String email, int published, int submitted, int graded,
+                                 Double averagePercent, List<StudentExamResult> exams) {}
+
+    // a line of the Students tab (D-58): what each student sent, and their average on the graded ones
+    public record StudentOverview(String studentId, String name, String email, int published, int submitted, int graded,
+                                  Double averagePercent, Instant lastSubmittedAt) {}
 
     // ---- the dashboard (GRADED submissions only, practice never counts) ----
 
@@ -63,8 +71,9 @@ public final class ResultForms {
     public record ExamAnalytics(String examId, String title, int students, int graded, Double averagePercent,
                                 List<QuestionStat> questions, List<TopicStat> topics) {}
 
+    // sent: the students who sent their copy (graded ones included, D-57)
     public record ExamOverview(String examId, String title, Instant publishedAt, boolean keyPublished, int students,
-                               int graded, Double averagePercent) {}
+                               int sent, int graded, Double averagePercent, List<ThemeView> themes, Instant resultsAt) {}
 
     public record WorstQuestion(String examId, String examTitle, int no, String stem, String topic, int graded,
                                 Double wrongRate) {}

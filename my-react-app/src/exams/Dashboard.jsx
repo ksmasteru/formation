@@ -58,7 +58,7 @@ export default function Dashboard() {
                                     <RateBars rows={data.worstQuestions.map((q) => ({ key: `${q.examId}-${q.no}`, value: q.wrongRate, q,
                                         sub: `${q.examTitle} · Q${q.no}${q.topic ? ` · ${q.topic}` : ""}`,
                                         detail: `${rate(q.wrongRate)} des ${q.graded} ${plural(q.graded, "étudiant corrigé", "étudiants corrigés")} se sont trompés` }))}
-                                        renderLabel={(r) => <Link to={`/tests/${r.q.examId}/resultats`} className="line-clamp-2 hover:underline">{r.q.stem}</Link>}
+                                        renderLabel={(r) => <Link to={`/resultats/${r.q.examId}`} className="line-clamp-2 hover:underline">{r.q.stem}</Link>}
                                         valueLabel={(r) => rate(r.value)} />
                                 </div>
                             </section>
@@ -69,7 +69,7 @@ export default function Dashboard() {
                         <ul className="mt-2 divide-y rounded-lg border bg-card">
                             {data.exams.map((e) => (
                                 <li key={e.examId}>
-                                    <Link to={`/tests/${e.examId}/resultats`} className="flex items-center gap-3 px-4 py-3 hover:bg-accent">
+                                    <Link to={`/resultats/${e.examId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-accent">
                                         <div className="min-w-0 flex-1">
                                             <p className="truncate text-sm font-medium text-foreground">{e.title}</p>
                                             <p className="text-xs text-muted-foreground">{e.graded}/{e.students} {plural(e.graded, "corrigé")}</p>
@@ -80,7 +80,7 @@ export default function Dashboard() {
                                     </Link>
                                 </li>
                             ))}
-                            {data.exams.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Aucun test publié. <Link to="/tests" className="text-primary hover:underline">Créer un test</Link></li>}
+                            {data.exams.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Aucun test publié. <Link to="/tests" className="text-primary hover:underline">Importer un test</Link></li>}
                         </ul>
                     </section>
                 </>

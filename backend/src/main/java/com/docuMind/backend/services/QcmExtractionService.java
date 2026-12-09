@@ -31,16 +31,20 @@ import com.docuMind.backend.repository.AnswerKeyRepository;
 import com.docuMind.backend.repository.ExamQuestionRepository;
 import com.docuMind.backend.repository.ExamRepository;
 import com.docuMind.backend.repository.FileContentRepository;
+import com.docuMind.backend.services.QcmFormat.KeyDraft;
 import com.docuMind.backend.services.QcmText.Extracted;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-// Reads the questions of an exam's test PDF in the background (docs/DESIGN.md §4.1, EXAM_PLAN.md
-// slice 2): PDFBox text, answer lines dropped, gpt-4o-mini with a strict JSON schema (wording kept
-// exactly, never an answer), marks stripped, validated (one retry), warnings for the review. The
-// exam goes EXTRACTING -> DRAFT, or EXTRACTION_FAILED with a reason in French. A result is saved only
-// if the exam still waits for this run (a re-run or a deletion meanwhile wins). If the answer PDF is
-// already there, its highlights fill the draft key.
+// Reads the questions of an exam's file in the background (docs/DESIGN.md §4.1, EXAM_PLAN.md slices 2
+// and 6): a PDF (PDFBox text without headers and footers) or a Word file (DocxText, D-53), cut at the
+// RÉPONSES section (the answers never reach the model), answer lines dropped. A file in the standard format (QcmFormat) is read by code,
+// with no AI call (D-48); any other goes to gpt-4o-mini with a strict JSON schema (wording kept
+// exactly, never an answer), validated with one retry (D-49). Marks stripped, warnings for the review.
+// The draft key comes from the RÉPONSES section, else from the answer PDF already uploaded, else from
+// highlights in this PDF (D-50). The exam goes EXTRACTING -> DRAFT, or EXTRACTION_FAILED with a reason
+// in French. A result is saved only if the exam still waits for this run (a re-run or a deletion
+// meanwhile wins).
 @Service
 public class QcmExtractionService {
 
@@ -49,9 +53,19 @@ public class QcmExtractionService {
     // fired by ExamService once the exam is committed with this run id
     public record Requested(String examId, String run) {}
 
-    // what a run gives: questions and warnings, or the reason it failed
-    public record Outcome(List<Extracted> questions, List<String> warnings, String error) {
-        static Outcome failed(String error) { return new Outcome(List.of(), List.of(), error); }
+    // who read the questions: the code (standard format) or the model
+    public enum Reader { FORMAT, AI }
+
+    // where the draft key comes from (the answer PDF uploaded apart wins over HIGHLIGHTS, see save)
+    public enum KeySource { NONE, ANSWERS_SECTION, HIGHLIGHTS }
+
+    // what a run gives: questions, warnings and a draft key, or the reason it failed. keyWarnings go
+    // with the key: shown only if that key is the one used
+    public record Outcome(List<Extracted> questions, List<String> warnings, String error, Reader reader,
+                          List<KeyDraft> key, KeySource keySource, List<String> keyWarnings) {
+        static Outcome failed(String error) {
+            return new Outcome(List.of(), List.of(), error, null, List.of(), KeySource.NONE, List.of());
+        }
     }
 
     static final String SYSTEM = """
@@ -78,7 +92,12 @@ public class QcmExtractionService {
 
     static final String TOO_LONG = "Sujet trop long : découpez-le en plusieurs tests.";
     static final String UNREADABLE = "Le fichier n'est pas un PDF lisible.";
+    static final String UNREADABLE_WORD = "Le fichier Word n'a pas pu être lu : enregistrez-le de nouveau en .docx depuis Word.";
+    static final String EMPTY_WORD = "Le fichier Word ne contient pas de texte.";
     static final String CRASHED = "La lecture du sujet a échoué. Relancez-la, ou saisissez les questions à la main.";
+    static final String NO_KEY = "Ce PDF n'a pas de section RÉPONSES : cochez les bonnes réponses à la main, "
+        + "ou déposez le PDF corrigé surligné.";
+    static final String FROM_HIGHLIGHTS = "Corrigé rempli depuis les surlignages du PDF : vérifiez chaque réponse.";
 
     private final ExamRepository examRepository;
     private final ExamQuestionRepository questionRepository;
@@ -88,10 +107,15 @@ public class QcmExtractionService {
     private final ChatModel chatModel;
     private final ObjectMapper json;
     private final TransactionTemplate tx;
+    private final NotificationService notificationService;
+    private final ThemeService themeService;
 
     public QcmExtractionService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                                 AnswerKeyRepository answerKeyRepository, FileContentRepository fileContentRepository,
-                                AnswerPdfKeyReader keyReader, ChatModel chatModel, ObjectMapper json, TransactionTemplate tx) {
+                                AnswerPdfKeyReader keyReader, ChatModel chatModel, ObjectMapper json, TransactionTemplate tx,
+                                NotificationService notificationService, ThemeService themeService) {
+        this.themeService = themeService;
+        this.notificationService = notificationService;
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.answerKeyRepository = answerKeyRepository;
@@ -114,9 +138,10 @@ public class QcmExtractionService {
             return;
         Outcome outcome;
         try {
-            byte[] pdf = fileContentRepository.findById(exam.getQcmFileId()).map(FileContent::getData).orElse(null);
-            outcome = pdf == null ? Outcome.failed(UNREADABLE)
-                : extract(pdf, questionRepository.findTopicsOfTenant(exam.getTenantId()));
+            byte[] file = fileContentRepository.findById(exam.getQcmFileId()).map(FileContent::getData).orElse(null);
+            outcome = file == null ? Outcome.failed(UNREADABLE)
+                : extract(file, exam.getBranch() != null ? themeService.namesIn(exam.getTenantId(), exam.getBranch())
+                    : questionRepository.findTopicsOfTenant(exam.getTenantId()));
         } catch (RuntimeException e) {
             log.warn("extraction of exam {} failed", examId, e);
             outcome = Outcome.failed(CRASHED);
@@ -124,20 +149,91 @@ public class QcmExtractionService {
         save(exam.getId(), exam.getTenantId(), run, outcome);
     }
 
-    // the questions of a test PDF; topics: the formation's existing ones, for the model to reuse
-    public Outcome extract(byte[] pdf, List<String> topics) {
-        String text;
-        int pages;
-        try (PDDocument doc = PDDocument.load(pdf)) {
-            pages = doc.getNumberOfPages();
-            text = new PDFTextStripper().getText(doc);
-        } catch (IOException e) {
-            return Outcome.failed(UNREADABLE);
+    // the questions of a test file (a PDF, or a Word file: D-53) and its draft key; topics: the
+    // formation's existing ones, for the model
+    public Outcome extract(byte[] file, List<String> topics) {
+        boolean word = DocxText.isDocx(file);
+        List<String> pages;
+        if (word) {
+            // one "page": Word keeps its headers and footers out of the text
+            try {
+                pages = List.of(DocxText.text(file));
+            } catch (IOException e) {
+                return Outcome.failed(UNREADABLE_WORD);
+            }
+            if (pages.get(0).chars().noneMatch(Character::isLetter))
+                return Outcome.failed(EMPTY_WORD);
         }
-        if (QcmText.looksScanned(text, pages))
-            return Outcome.failed(QcmText.SCANNED);
-        QcmText.Filtered filtered = QcmText.dropAnswerLines(text);
+        else {
+            int pageCount;
+            try (PDDocument doc = PDDocument.load(file)) {
+                pageCount = doc.getNumberOfPages();
+                PDFTextStripper stripper = new PDFTextStripper();
+                stripper.setPageEnd("\f");
+                pages = List.of(stripper.getText(doc).split("\f"));
+            } catch (IOException e) {
+                return Outcome.failed(UNREADABLE);
+            }
+            if (QcmText.looksScanned(String.join("\n", pages), pageCount))
+                return Outcome.failed(QcmText.SCANNED);
+        }
+        QcmFormat.Split split = QcmFormat.split(QcmFormat.withoutHeadersAndFooters(pages));
+        QcmText.Filtered filtered = QcmText.dropAnswerLines(split.questions());
 
+        // the standard format, read by code
+        QcmFormat.Parsed parsed = QcmFormat.questions(filtered.text());
+        List<String> removed = new ArrayList<>();
+        List<Extracted> questions = QcmText.clean(parsed.questions(), removed);
+        List<String> formatErrors = new ArrayList<>(parsed.errors());
+        formatErrors.addAll(QcmText.errors(questions));
+        List<String> warnings;
+        Reader reader;
+        if (formatErrors.isEmpty()) {
+            reader = Reader.FORMAT;
+            warnings = new ArrayList<>(parsed.warnings());
+            warnings.addAll(QcmText.warnings(filtered.text(), questions, filtered.dropped(), removed));
+        } else {
+            // any other layout: the model reads the questions (never the RÉPONSES section)
+            log.info("not in the standard format, read by the model: {}", formatErrors.subList(0, Math.min(3, formatErrors.size())));
+            String why = String.join(" ", formatErrors.subList(0, Math.min(2, formatErrors.size())));
+            Outcome ai = readWithModel(filtered, topics);
+            if (ai.error() != null)   // after the model's minute: the uploader is told (D-60)
+                return new Outcome(List.of(), List.of(), ai.error() + " (Format standard non reconnu : " + why + ")",
+                    Reader.AI, List.of(), KeySource.NONE, List.of());
+            reader = Reader.AI;
+            questions = ai.questions();
+            warnings = new ArrayList<>(ai.warnings());
+            warnings.add(0, "Ce PDF ne suit pas le format standard (" + why + ") : ses questions ont été lues par l'IA. "
+                + "Vérifiez-les avec soin.");
+        }
+
+        // the draft key
+        if (split.answers() != null) {
+            QcmFormat.Answers answers = QcmFormat.answers(split.answers());
+            QcmFormat.Key key = QcmFormat.key(answers.lines(), questions);
+            List<String> keyWarnings = new ArrayList<>(answers.warnings());
+            keyWarnings.addAll(key.warnings());
+            return new Outcome(questions, warnings, null, reader, key.rows(), KeySource.ANSWERS_SECTION, keyWarnings);
+        }
+        if (word)
+            return new Outcome(questions, warnings, null, reader, List.of(), KeySource.NONE, List.of());
+        try {
+            AnswerPdfKeyReader.Result read = keyReader.read(file, asEntities("check", questions));
+            if (read.highlightedOptions() > 0) {
+                List<KeyDraft> rows = read.letters().entrySet().stream()
+                    .map(e -> new KeyDraft(e.getKey(), e.getValue(), false)).toList();
+                List<String> keyWarnings = new ArrayList<>(List.of(FROM_HIGHLIGHTS));
+                keyWarnings.addAll(read.warnings());
+                return new Outcome(questions, warnings, null, reader, rows, KeySource.HIGHLIGHTS, keyWarnings);
+            }
+        } catch (IOException | RuntimeException e) {
+            log.debug("highlight check skipped", e);
+        }
+        return new Outcome(questions, warnings, null, reader, List.of(), KeySource.NONE, List.of());
+    }
+
+    // the model's reading, validated with one retry
+    private Outcome readWithModel(QcmText.Filtered filtered, List<String> topics) {
         List<Extracted> questions = List.of();
         List<String> errors = List.of();
         List<String> removed = new ArrayList<>();
@@ -155,16 +251,8 @@ public class QcmExtractionService {
         if (!errors.isEmpty())
             return Outcome.failed("Les questions n'ont pas pu être lues correctement : "
                 + String.join(" ", errors.subList(0, Math.min(errors.size(), 5))));
-
-        List<String> warnings = QcmText.warnings(filtered.text(), questions, filtered.dropped(), removed);
-        try {
-            if (keyReader.read(pdf, asEntities("check", questions)).highlightedOptions() > 0)
-                warnings.add(0, "Des options sont surlignées dans ce PDF : il ressemble à un corrigé, et les étudiants "
-                    + "pourront l'ouvrir. Déposez plutôt la version sans réponses, et le corrigé à part.");
-        } catch (IOException | RuntimeException e) {
-            log.debug("highlight check skipped", e);
-        }
-        return new Outcome(questions, warnings, null);
+        return new Outcome(questions, QcmText.warnings(filtered.text(), questions, filtered.dropped(), removed), null,
+            Reader.AI, List.of(), KeySource.NONE, List.of());
     }
 
     record Reply(List<Extracted> questions, boolean truncated) {}
@@ -212,20 +300,52 @@ public class QcmExtractionService {
                 exam.setExtractionError(outcome.error());
                 exam.setExtractionWarnings(null);
                 examRepository.save(exam);
+                // an instant failure (a scan, a broken file) is seen on the page; the model's, a minute later, is told
+                if (outcome.reader() == Reader.AI)
+                    notificationService.readingFailed(exam, outcome.error());
                 return;
             }
             List<ExamQuestion> questions = asEntities(examId, outcome.questions());
+            classify(exam, questions);
             questionRepository.deleteAllOfExam(examId);
             answerKeyRepository.deleteAllOfExam(examId);
             questionRepository.saveAll(questions);
             List<String> warnings = new ArrayList<>(outcome.warnings());
-            if (exam.getCorrectionFileId() != null)
+            // the RÉPONSES section, else the answer PDF uploaded apart, else this PDF's highlights
+            if (outcome.keySource() == KeySource.ANSWERS_SECTION || (outcome.keySource() == KeySource.HIGHLIGHTS
+                    && exam.getCorrectionFileId() == null)) {
+                answerKeyRepository.saveAll(outcome.key().stream()
+                    .map(k -> new AnswerKey(examId, k.questionNo(), k.letters(), k.cancelled())).toList());
+                warnings.addAll(outcome.keyWarnings());
+            }
+            else if (exam.getCorrectionFileId() != null)
                 warnings.addAll(draftKeyFromAnswerPdf(examId, exam.getCorrectionFileId(), questions));
+            else
+                warnings.add(NO_KEY);
             exam.setStatus(ExamStatus.DRAFT);
             exam.setExtractionError(null);
             exam.setExtractionWarnings(warnings);
             examRepository.save(exam);
+            // the AI takes a minute or so: the uploader is told it is ready (the format is read at once)
+            if (outcome.reader() == Reader.AI)
+                notificationService.readingDone(exam, questions.size(), warnings.size());
         });
+    }
+
+    // Each question in its branch and theme (D-65): its own label ("Thème :", "Bloc …", or the AI's
+    // topic) becomes a theme of the test's branch, the others take the test's default theme. A test
+    // uploaded without a branch keeps its questions unclassified (the trainer sets them on the cards)
+    private void classify(Exam exam, List<ExamQuestion> questions) {
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>(exam.getThemeIds());
+        for (ExamQuestion q : questions) {
+            String themeId = exam.getBranch() != null && q.getTopic() != null
+                ? themeService.findOrCreateIn(exam.getTenantId(), exam.getBranch(), q.getTopic()).getId()
+                : exam.getDefaultThemeId();
+            q.setThemeId(themeId);
+            if (themeId != null)
+                ids.add(themeId);
+        }
+        exam.setThemeIds(ids);
     }
 
     // the answer PDF was uploaded before the questions were read: its highlights fill the draft key

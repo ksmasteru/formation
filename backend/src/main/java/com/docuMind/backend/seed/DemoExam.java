@@ -1,26 +1,19 @@
 package com.docuMind.backend.seed;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.common.PDRectangle;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
 
 import com.docuMind.backend.model.AnswerKey;
 import com.docuMind.backend.model.ExamQuestion;
+import com.docuMind.backend.services.QcmPdfWriter;
 
 // The exam of the dev seed (docs/EXAM_PLAN.md slice 5): ten INVENTED questions (never a trainer's
 // file), their key with one question cancelled, and the answers of the seeded student's graded
-// submission. The test PDF is printed from the same text, so the review screen and "Voir le sujet
-// original" show the same questions.
+// submission. Its PDF is printed in the standard format (QcmFormat, DESIGN D-48), RÉPONSES section
+// included: a sample of the format, and the reading of it gives back exactly these questions and key.
 public final class DemoExam {
 
     public static final String TITLE = "Test de démonstration (dev-seed)";
@@ -125,77 +118,45 @@ public final class DemoExam {
         return answers;
     }
 
-    // the test PDF's lines, before wrapping: a header, then each question and its options lettered
-    // A), B)…, the shared case printed once before its first question
+    static final String NEW_PAGE = QcmPdfWriter.NEW_PAGE;
+
+    // the PDF's lines, before wrapping, in the standard format: a title, "Thème :" when the topic
+    // changes, the shared case once before its first question, "1- …" and "a) …", then the RÉPONSES
+    // section on a page of its own
     static List<String> lines() {
         List<String> lines = new ArrayList<>();
         lines.add("INSTITUT DE DÉMONSTRATION - " + TITLE + " - Soins infirmiers");
         lines.add("Durée : 20 minutes. Plusieurs réponses possibles par question.");
-        String lastContext = null;
+        String lastContext = null, lastTopic = null;
         for (int i = 0; i < QUESTIONS.size(); i++) {
             Question q = QUESTIONS.get(i);
             lines.add("");
+            if (!q.topic().equals(lastTopic))
+                lines.add("Thème : " + q.topic());
+            lastTopic = q.topic();
             if (q.context() != null && !q.context().equals(lastContext))
                 lines.add(q.context());
             lastContext = q.context();
-            lines.add((i + 1) + ". " + q.stem());
+            lines.add((i + 1) + "- " + q.stem());
             for (int o = 0; o < q.options().size(); o++)
-                lines.add((char) ('A' + o) + ") " + q.options().get(o));
+                lines.add((char) ('a' + o) + ") " + q.options().get(o));
+        }
+        lines.add(NEW_PAGE);
+        lines.add("RÉPONSES");
+        for (int i = 0; i < QUESTIONS.size(); i++) {
+            Question q = QUESTIONS.get(i);
+            lines.add((i + 1) + " : " + (q.cancelled() ? "annulée"
+                : String.join(", ", q.key().toLowerCase().split(""))));
         }
         return lines;
     }
 
-    private static final PDType1Font FONT = PDType1Font.HELVETICA;
-    private static final float SIZE = 11, LEADING = 16, LEFT = 50, WIDTH = PDRectangle.A4.getWidth() - 2 * LEFT;
-
-    // A4 pages, Helvetica 11, long lines wrapped on word boundaries
+    // A4 pages, Helvetica 11, long lines wrapped (QcmPdfWriter, shared with the generated tests)
     public static byte[] pdf() {
-        try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PDPageContentStream content = null;
-            float y = 0;
-            for (String line : lines()) {
-                for (String part : wrap(line)) {
-                    if (content == null || y < 60) {
-                        if (content != null)
-                            content.close();
-                        PDPage page = new PDPage(PDRectangle.A4);
-                        doc.addPage(page);
-                        content = new PDPageContentStream(doc, page);
-                        y = 790;
-                    }
-                    if (!part.isEmpty()) {
-                        content.beginText();
-                        content.setFont(FONT, SIZE);
-                        content.newLineAtOffset(LEFT, y);
-                        content.showText(part);
-                        content.endText();
-                    }
-                    y -= LEADING;
-                }
-            }
-            if (content != null)
-                content.close();
-            doc.save(out);
-            return out.toByteArray();
-        }
-        catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return QcmPdfWriter.pdf(lines());
     }
 
-    static List<String> wrap(String line) throws IOException {
-        List<String> parts = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        for (String word : line.split(" ")) {
-            String candidate = current.isEmpty() ? word : current + " " + word;
-            if (!current.isEmpty() && FONT.getStringWidth(candidate) / 1000 * SIZE > WIDTH) {
-                parts.add(current.toString());
-                current = new StringBuilder(word);
-            }
-            else
-                current = new StringBuilder(candidate);
-        }
-        parts.add(current.toString());
-        return parts;
+    static List<String> wrap(String line) {
+        return QcmPdfWriter.wrap(line);
     }
 }

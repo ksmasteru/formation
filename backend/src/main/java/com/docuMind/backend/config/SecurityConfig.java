@@ -73,9 +73,12 @@ public class SecurityConfig {
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration configuration = new CorsConfiguration();
         
-        // Exact React origin (DO NOT use "*" if allowCredentials is true)
+        // Exact React origins (DO NOT use "*" if allowCredentials is true): the Vite dev server, and
+        // `npm run demo` (the production build served by vite preview). Both proxy /api here with
+        // the browser's Origin header, so an origin missing here gets a 403 with no body on login.
         List<String> allowedOrigins = new ArrayList<>(List.of(
-            "http://localhost:5273"
+            "http://localhost:5273",
+            "http://localhost:4273"
         ));
         if (frontendUrl != null && !frontendUrl.isBlank()) {
             allowedOrigins.add(frontendUrl);

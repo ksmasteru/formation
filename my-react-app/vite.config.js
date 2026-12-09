@@ -25,6 +25,9 @@ export default defineConfig({
   // `npm run demo` serves the production build from the Mac (not Docker), so the backend is the
   // compose backend's host port.
   preview: {
+    // the build can be shared through an ngrok tunnel (README, "Share the production build"); other
+    // hostnames are refused by Vite. The backend also needs the tunnel's address in FRONT_END_URL (CORS)
+    allowedHosts: [".ngrok-free.dev", ".ngrok-free.app", ".ngrok.app", ".ngrok.dev", ".ngrok.io"],
     proxy: {
       "/api": "http://localhost:8180",
     },

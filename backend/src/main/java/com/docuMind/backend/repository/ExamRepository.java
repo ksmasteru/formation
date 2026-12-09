@@ -24,6 +24,9 @@ public interface ExamRepository extends JpaRepository<Exam, String> {
 
     List<Exam> findByTenantIdAndStatusOrderByPublishedAtDesc(String tenantId, ExamStatus status);
 
+    // the releases that are due (ResultsReleaseJob, D-64): every formation, each then handled in its own
+    List<Exam> findByStatusAndKeyPublishedAtIsNullAndKeyReleaseAtLessThanEqual(ExamStatus status, java.time.Instant now);
+
     // the dev seed's idempotence check (seed/DevSeed)
     Optional<Exam> findFirstByTenantIdAndTitle(String tenantId, String title);
 

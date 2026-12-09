@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -23,18 +24,20 @@ import com.docuMind.backend.repository.AnswerKeyRepository;
 import com.docuMind.backend.repository.ExamQuestionRepository;
 import com.docuMind.backend.repository.ExamRepository;
 import com.docuMind.backend.repository.FileContentRepository;
+import com.docuMind.backend.services.QcmFormat.KeyDraft;
 import com.docuMind.backend.services.QcmText.Extracted;
 import com.docuMind.backend.support.TestPdfs;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 // The question extraction with a mocked chat model, on an invented QCM made into a real PDF
-// (src/test/resources/qcm/): what reaches the model, parsing, marks, retry, failures.
+// (src/test/resources/qcm/): the standard format read with no model call, what reaches the model
+// otherwise (never the RÉPONSES section), parsing, marks, retry, failures, the draft key.
 class QcmExtractionServiceTest {
 
     final ChatModel chat = mock(ChatModel.class);
     final QcmExtractionService service = new QcmExtractionService(mock(ExamRepository.class),
         mock(ExamQuestionRepository.class), mock(AnswerKeyRepository.class), mock(FileContentRepository.class),
-        new AnswerPdfKeyReader(), chat, new ObjectMapper(), null);
+        new AnswerPdfKeyReader(), chat, new ObjectMapper(), null, null, null);
 
     static ChatResponse reply(String json, String finish) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(json),
@@ -84,14 +87,15 @@ class QcmExtractionServiceTest {
         when(chat.call(any(Prompt.class))).thenReturn(reply("not json", "STOP"),
             reply("{\"questions\": [{\"sourceNo\": 1, \"context\": null, \"stem\": \"Q ?\", \"options\": [\"seule\"], \"topic\": null}]}", "STOP"));
         QcmExtractionService.Outcome outcome = service.extract(qcm(), List.of());
-        assertThat(outcome.error()).isEqualTo("Les questions n'ont pas pu être lues correctement : "
-            + "La question 1 a 1 option (il en faut de 2 à 6).");
+        // the reason, and why the code couldn't read it without the model
+        assertThat(outcome.error()).startsWith("Les questions n'ont pas pu être lues correctement : "
+            + "La question 1 a 1 option (il en faut de 2 à 6). (Format standard non reconnu : ");
     }
 
     @Test
     void aTruncatedReplyMeansTheTestIsTooLong() throws Exception {
         when(chat.call(any(Prompt.class))).thenReturn(reply("{\"questions\": [", "LENGTH"));
-        assertThat(service.extract(qcm(), List.of()).error()).isEqualTo(QcmExtractionService.TOO_LONG);
+        assertThat(service.extract(qcm(), List.of()).error()).startsWith(QcmExtractionService.TOO_LONG);
     }
 
     @Test
@@ -102,11 +106,56 @@ class QcmExtractionServiceTest {
     }
 
     @Test
-    void highlightsOnTheTestPdfAreFlagged() throws Exception {
+    void aFileInTheStandardFormatNeverReachesTheModel() throws Exception {
+        byte[] pdf = TestPdfs.pdf(List.of("Concours blanc", "Thème : Hydratation",
+            "1- Parmi les signes suivants, lesquels évoquent une déshydratation ?",
+            "a) Soif intense", "b) Pli cutané persistant", "c) Polyurie claire",
+            "2- La fréquence respiratoire normale de l'adulte est de :", "a) 6 à 8 par minute", "b) 12 à 20 par minute",
+            "RÉPONSES", "1 : a, b", "2 : b"));
+
+        QcmExtractionService.Outcome outcome = service.extract(pdf, List.of());
+
+        assertThat(outcome.error()).isNull();
+        assertThat(outcome.reader()).isEqualTo(QcmExtractionService.Reader.FORMAT);
+        assertThat(outcome.questions()).extracting(Extracted::stem).containsExactly(
+            "Parmi les signes suivants, lesquels évoquent une déshydratation ?", "La fréquence respiratoire normale de l'adulte est de :");
+        assertThat(outcome.questions().get(0).topic()).isEqualTo("Hydratation");
+        assertThat(outcome.keySource()).isEqualTo(QcmExtractionService.KeySource.ANSWERS_SECTION);
+        assertThat(outcome.key()).containsExactly(new KeyDraft(1, "AB", false), new KeyDraft(2, "B", false));
+        assertThat(outcome.warnings()).isEmpty();
+        verifyNoInteractions(chat);
+    }
+
+    @Test
+    void outOfFormatTheModelReadsTheQuestionsButNeverTheRéponses() throws Exception {
+        when(chat.call(any(Prompt.class))).thenReturn(reply(TestPdfs.text("qcm-invente-reply.json"), "STOP"));
+        List<String> lines = new java.util.ArrayList<>(TestPdfs.fixture("qcm-invente.txt"));
+        lines.addAll(List.of("RÉPONSES", "1 : a, b, d", "2 : b", "3 : a, b, d", "4 : a", "5 : annulée"));
+
+        QcmExtractionService.Outcome outcome = service.extract(TestPdfs.pdf(lines), List.of());
+
+        assertThat(outcome.reader()).isEqualTo(QcmExtractionService.Reader.AI);
+        assertThat(outcome.questions()).hasSize(5);
+        assertThat(outcome.warnings().get(0)).startsWith("Ce PDF ne suit pas le format standard (")
+            .endsWith("ses questions ont été lues par l'IA. Vérifiez-les avec soin.");
+        assertThat(outcome.key()).containsExactly(new KeyDraft(1, "ABD", false), new KeyDraft(2, "B", false),
+            new KeyDraft(3, "ABD", false), new KeyDraft(4, "A", false), new KeyDraft(5, "", true));
+        assertThat(outcome.keyWarnings()).isEmpty();
+
+        ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
+        verify(chat).call(prompt.capture());
+        assertThat(prompt.getValue().getInstructions().get(1).getText())
+            .contains("Sécheresse des muqueuses").doesNotContain("RÉPONSES").doesNotContain("1 : a, b, d");
+    }
+
+    @Test
+    void withoutRéponsesHighlightsFillTheKey() throws Exception {
         when(chat.call(any(Prompt.class))).thenReturn(reply(TestPdfs.text("qcm-invente-reply.json"), "STOP"));
         List<String> lines = TestPdfs.fixture("qcm-invente.txt");
         int soif = lines.indexOf("A) Soif intense");
         QcmExtractionService.Outcome outcome = service.extract(TestPdfs.pdf(lines, Set.of(soif), Set.of()), List.of());
-        assertThat(outcome.warnings().get(0)).startsWith("Des options sont surlignées dans ce PDF");
+        assertThat(outcome.keySource()).isEqualTo(QcmExtractionService.KeySource.HIGHLIGHTS);
+        assertThat(outcome.key()).contains(new KeyDraft(1, "A", false));
+        assertThat(outcome.keyWarnings().get(0)).isEqualTo(QcmExtractionService.FROM_HIGHLIGHTS);
     }
 }

@@ -45,6 +45,14 @@ public class ExamQuestion {
     @Column(length = 80)
     private String topic;
 
+    // its theme, so its branch (D-65): the question bank is built from it; null: not classified
+    @Column(name = "theme_id")
+    private String themeId;
+
+    // drawn from the platform's bank (D-66): kept out of the formation's own bank; null otherwise
+    @Column(name = "platform_question_id")
+    private String platformQuestionId;
+
     // ["texte A", "texte B", …]: 2 to 6
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false)
@@ -74,6 +82,10 @@ public class ExamQuestion {
     public String getStem()          { return stem; }
     public List<String> getOptions() { return options; }
     public String getTopic()         { return topic; }
+    public String getThemeId()       { return themeId; }
+    public void setThemeId(String t) { this.themeId = t; }
+    public String getPlatformQuestionId()        { return platformQuestionId; }
+    public void setPlatformQuestionId(String id) { this.platformQuestionId = id; }
 
     public static class Key implements Serializable {
         private String examId;

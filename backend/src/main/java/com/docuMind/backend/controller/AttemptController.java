@@ -45,7 +45,14 @@ public class AttemptController {
         return attemptService.saveSubmission(id, body.answers());
     }
 
-    // POST /api/v1/exams/{id}/submission/grade: "Corriger" (409 until the key is published)
+    // POST /api/v1/exams/{id}/submission/submit: "Envoyer mes réponses" (D-57). Frozen and visible to
+    // the trainer; graded at once if the key is published, else when it is
+    @PostMapping("/exams/{id}/submission/submit")
+    public AttemptView submitSubmission(@PathVariable String id) {
+        return attemptService.submitSubmission(id);
+    }
+
+    // POST /api/v1/exams/{id}/submission/grade: send and grade at once (409 until the key is published)
     @PostMapping("/exams/{id}/submission/grade")
     public AttemptView gradeSubmission(@PathVariable String id) {
         return attemptService.gradeSubmission(id);

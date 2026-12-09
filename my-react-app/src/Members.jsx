@@ -2,8 +2,10 @@
 //
 //   list    ← GET  /api/v1/members   { formation, members: [{ id, name, firstName, lastName, email, role,
 //                                       passwordSetBySelf, passwordSetAt }] }
-//   create  → POST /api/v1/members   { firstName, lastName, email, password, role: STUDENT | ASSISTANT }
+//   create  → POST /api/v1/members   { firstName, lastName, email, password, role: ASSISTANT }
 //
+// The owner creates assistants only; the students are created by the platform's administrator, who
+// assigns them to a formation (Formations.jsx, DESIGN D-54).
 // A card opens the member's page (MemberProfile.jsx): name correction, password, removal.
 import Layout from "./Layout";
 import { useEffect, useState } from "react";
@@ -18,7 +20,6 @@ import { apiClient } from "./apiClient";
 import { EmptyState, ErrorBanner, Notice, PageHeader } from "@/components/page";
 import { plural, serverMessage } from "@/lib/format";
 import { MicroLabel } from "@/components/panel";
-import { ROLE_LABEL } from "./roleTabs";
 
 export const MIN_PASSWORD = 8;
 
@@ -60,7 +61,7 @@ const CardsSkeleton = () => (
     </ul>
 );
 
-const EMPTY_FORM = { firstName: "", lastName: "", email: "", password: "", role: "STUDENT" };
+const EMPTY_FORM = { firstName: "", lastName: "", email: "", password: "", role: "ASSISTANT" };
 
 function validate(form) {
     const errors = {};
@@ -72,7 +73,7 @@ function validate(form) {
     return errors;
 }
 
-// a new account in the formation: a student, or an assistant who helps with documents and exams
+// a new assistant in the formation, who helps with documents and exams
 function CreatePanel({ onCreated }) {
     const [form, setForm] = useState(EMPTY_FORM);
     const [errors, setErrors] = useState({});
@@ -118,12 +119,7 @@ function CreatePanel({ onCreated }) {
 
     return (
         <form onSubmit={submit} noValidate className="space-y-4 px-4">
-            {field("role", "Rôle", (
-                <select {...described("role")} className={inputClass} value={form.role} onChange={set("role")}>
-                    <option value="STUDENT">{ROLE_LABEL.STUDENT}</option>
-                    <option value="ASSISTANT">{ROLE_LABEL.ASSISTANT}</option>
-                </select>
-            ), form.role === "ASSISTANT" ? "Un assistant gère les documents, les tests et les corrigés, et voit les résultats." : null)}
+            <p className="text-sm text-muted-foreground">Un assistant gère les documents, les tests et les corrigés, et voit les résultats.</p>
             <div className="grid grid-cols-2 gap-3">
                 {field("firstName", "Prénom", <input {...described("firstName")} className={inputClass} value={form.firstName} onChange={set("firstName")} autoComplete="off" />)}
                 {field("lastName", "Nom", <input {...described("lastName")} className={inputClass} value={form.lastName} onChange={set("lastName")} autoComplete="off" />)}
@@ -195,18 +191,19 @@ const Members = () => {
             <PageHeader title="Membres"
                 subtitle={data?.formation ? `Les assistants et les étudiants de « ${data.formation} ».` : "Les assistants et les étudiants de votre formation."} />
             <Button size="sm" onClick={() => setCreating(true)} disabled={loading}>
-                <UserRoundPlus aria-hidden="true" /> Nouveau membre
+                <UserRoundPlus aria-hidden="true" /> Nouvel assistant
             </Button>
         </div>
 
         {notice && <Notice>{notice}</Notice>}
+        <p className="mt-3 text-sm text-muted-foreground">Les comptes étudiants sont créés par l'administrateur de la plateforme, qui les rattache à votre formation.</p>
 
         <div className="mt-6">
             {loading && <CardsSkeleton />}
             {!loading && loadError && <ErrorBanner message={loadError} onRetry={() => { setData(null); setAttempt((n) => n + 1); }} />}
             {!loading && !loadError && members.length === 0 && (
                 <EmptyState icon={<Users className="size-5" aria-hidden="true" />} title="Aucun membre pour l'instant"
-                    hint="Créez les comptes de vos étudiants et de vos assistants." />
+                    hint="Vos étudiants apparaîtront ici dès que l'administrateur aura créé leurs comptes." />
             )}
         </div>
         {!loading && !loadError && (
@@ -225,8 +222,8 @@ const Members = () => {
         <Sheet open={creating} onOpenChange={setCreating}>
             <SheetContent className="gap-0 overflow-y-auto font-ui sm:max-w-md">
                 <SheetHeader className="mb-2">
-                    <SheetTitle>Nouveau membre</SheetTitle>
-                    <SheetDescription>Un compte étudiant ou assistant dans votre formation.</SheetDescription>
+                    <SheetTitle>Nouvel assistant</SheetTitle>
+                    <SheetDescription>Un compte assistant dans votre formation.</SheetDescription>
                 </SheetHeader>
                 {creating && <CreatePanel onCreated={created} />}
             </SheetContent>

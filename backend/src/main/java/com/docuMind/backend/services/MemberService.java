@@ -3,6 +3,7 @@ package com.docuMind.backend.services;
 import java.util.EnumSet;
 import java.util.Set;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -69,9 +70,12 @@ public class MemberService {
         return Member.of(member(id));
     }
 
-    // a new assistant or student account in the formation; 409 when the e-mail is taken
+    // A new assistant account in the formation; 409 when the e-mail is taken. Students are created by
+    // the SUPER_ADMIN, who assigns them to a formation (FormationService.addStudent, DESIGN D-54)
     @Transactional
     public Member create(NewMember form) {
+        if (form.role() == UserRole.STUDENT)
+            throw new AccessDeniedException("Les comptes étudiants sont créés par l'administrateur de la plateforme.");
         if (!MEMBER_ROLES.contains(form.role()))
             throw new InvalidRoleException("Un membre est un assistant ou un étudiant.");
         return Member.of(userService.createAccount(form.firstName(), form.lastName(), form.email(), form.password(),

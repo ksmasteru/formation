@@ -5,7 +5,9 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +15,8 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.docuMind.backend.model.ResultForms.StudentOverview;
+import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.exception.NotFoundException;
 import com.docuMind.backend.model.AnswerKey;
 import com.docuMind.backend.model.Exam;
@@ -58,10 +62,13 @@ public class ResultsService {
     private final SubmissionRepository submissionRepository;
     private final UserRepository userRepository;
     private final CurrentUser currentUser;
+    private final ThemeService themeService;
 
     public ResultsService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                           AnswerKeyRepository answerKeyRepository, SubmissionRepository submissionRepository,
-                          UserRepository userRepository, CurrentUser currentUser) {
+                          UserRepository userRepository, CurrentUser currentUser,
+                          ThemeService themeService) {
+        this.themeService = themeService;
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.answerKeyRepository = answerKeyRepository;
@@ -76,7 +83,7 @@ public class ResultsService {
         Map<String, Submission> byStudent = new HashMap<>();
         submissionRepository.findByExamId(examId).forEach(s -> byStudent.put(s.getStudentId(), s));
         List<StudentResult> rows = new ArrayList<>();
-        int graded = 0, inProgress = 0;
+        int graded = 0, submitted = 0, inProgress = 0;
         List<int[]> scores = new ArrayList<>();
         for (User student : students()) {
             Submission s = byStudent.get(student.getId());
@@ -84,25 +91,31 @@ public class ResultsService {
             if (status == StudentStatus.GRADED) {
                 graded++;
                 scores.add(new int[] { s.getScore(), s.getTotal() });
-            } else if (status == StudentStatus.IN_PROGRESS)
+            } else if (status == StudentStatus.SUBMITTED)
+                submitted++;
+            else if (status == StudentStatus.IN_PROGRESS)
                 inProgress++;
             rows.add(new StudentResult(student.getId(), name(student), student.getEmail(), status,
-                s == null ? null : s.getScore(), s == null ? null : s.getTotal(), s == null ? null : s.getGradedAt()));
+                s == null ? null : s.getScore(), s == null ? null : s.getTotal(), s == null ? null : s.getSubmittedAt(),
+                s == null ? null : s.getGradedAt()));
         }
-        // graded first, best score first; then in progress; then not started, by name
+        // graded first, best score first; then sent; then in progress; then not started, by name
         rows.sort(Comparator.comparingInt((StudentResult r) -> -r.status().ordinal())
             .thenComparing(r -> r.score() == null ? 0 : -r.score())
             .thenComparing(StudentResult::name, String.CASE_INSENSITIVE_ORDER));
-        return new ExamResults(exam.getId(), exam.getTitle(), exam.isKeyPublished(), rows.size(), graded, inProgress,
-            Reports.averagePercent(scores), rows);
+        return new ExamResults(exam.getId(), exam.getTitle(), exam.isKeyPublished(), rows.size(), graded, submitted,
+            inProgress, Reports.averagePercent(scores), rows);
     }
 
-    // a student's submission next to the key (outcomes once the key has the question's row)
+    // a student's submission next to the key (outcomes once the key has the question's row), once the
+    // student has sent it: answers still being written stay theirs (D-57)
     public Report studentReport(String examId, String studentId) {
         Exam exam = exam(examId);
         User student = student(studentId);
         Submission s = submissionRepository.findByExamIdAndStudentId(examId, studentId)
             .orElseThrow(() -> new NotFoundException("Cet étudiant n'a pas commencé ce test."));
+        if (!s.isSubmitted())
+            throw new ConflictException("Cet étudiant n'a pas encore envoyé sa copie : elle sera visible une fois envoyée.");
         List<ReportRow> rows = Reports.rows(questionRepository.findByExamIdOrderByQuestionNo(examId),
             answerKeyRepository.findByExamIdOrderByQuestionNo(examId), s.getAnswers());
         return new Report(exam.getId(), exam.getTitle(), name(student), AttemptView.of(s), Reports.count(rows, Outcome.RIGHT),
@@ -117,16 +130,42 @@ public class ResultsService {
             .forEach(s -> byExam.put(s.getExamId(), s));
         List<StudentExamResult> exams = new ArrayList<>();
         List<int[]> scores = new ArrayList<>();
+        int submitted = 0;
         for (Exam e : publishedExams()) {
             Submission s = byExam.get(e.getId());
             StudentStatus status = status(s);
             if (status == StudentStatus.GRADED)
                 scores.add(new int[] { s.getScore(), s.getTotal() });
+            if (status == StudentStatus.GRADED || status == StudentStatus.SUBMITTED)
+                submitted++;
             exams.add(new StudentExamResult(e.getId(), e.getTitle(), e.getPublishedAt(), status,
-                s == null ? null : s.getScore(), s == null ? null : s.getTotal(), s == null ? null : s.getGradedAt()));
+                s == null ? null : s.getScore(), s == null ? null : s.getTotal(), s == null ? null : s.getSubmittedAt(),
+                s == null ? null : s.getGradedAt()));
         }
-        return new StudentResults(student.getId(), name(student), student.getEmail(), scores.size(),
-            Reports.averagePercent(scores), exams);
+        return new StudentResults(student.getId(), name(student), student.getEmail(), exams.size(), submitted,
+            scores.size(), Reports.averagePercent(scores), exams);
+    }
+
+    // The Students tab (D-58): every student of the formation, what they sent of the published
+    // exams and their average on the graded ones, by name
+    public List<StudentOverview> studentsOverview() {
+        Set<String> published = new HashSet<>();
+        publishedExams().forEach(e -> published.add(e.getId()));
+        Map<String, List<Submission>> byStudent = new HashMap<>();
+        for (Submission s : submissionRepository.findByTenantId(currentUser.tenantId()))
+            if (published.contains(s.getExamId()))
+                byStudent.computeIfAbsent(s.getStudentId(), k -> new ArrayList<>()).add(s);
+        List<StudentOverview> out = new ArrayList<>();
+        for (User student : students()) {
+            List<Submission> sent = byStudent.getOrDefault(student.getId(), List.of()).stream()
+                .filter(Submission::isSubmitted).toList();
+            List<int[]> scores = sent.stream().filter(Submission::isGraded).map(s -> new int[] { s.getScore(), s.getTotal() }).toList();
+            Instant last = sent.stream().map(Submission::getSubmittedAt).filter(java.util.Objects::nonNull)
+                .max(Comparator.naturalOrder()).orElse(null);
+            out.add(new StudentOverview(student.getId(), name(student), student.getEmail(), published.size(), sent.size(),
+                scores.size(), Reports.averagePercent(scores), last));
+        }
+        return out;
     }
 
     // where students fail on this exam: per question (worst first) and per topic
@@ -146,9 +185,12 @@ public class ResultsService {
         List<QuestionStat> all = new ArrayList<>();
         List<WorstQuestion> worst = new ArrayList<>();
         for (Exam e : publishedExams()) {
-            List<Submission> graded = gradedOf(e.getId());
-            exams.add(new ExamOverview(e.getId(), e.getTitle(), e.getPublishedAt(), e.isKeyPublished(), students,
-                graded.size(), Reports.averagePercent(graded.stream().map(s -> new int[] { s.getScore(), s.getTotal() }).toList())));
+            List<Submission> submissions = submissionRepository.findByExamId(e.getId());
+            List<Submission> graded = submissions.stream().filter(Submission::isGraded).toList();
+            int sent = (int) submissions.stream().filter(Submission::isSubmitted).count();
+            exams.add(new ExamOverview(e.getId(), e.getTitle(), e.getPublishedAt(), e.isKeyPublished(), students, sent,
+                graded.size(), Reports.averagePercent(graded.stream().map(s -> new int[] { s.getScore(), s.getTotal() }).toList()),
+                themeService.views(e.getThemeIds()), e.getKeyReleaseAt()));
             if (graded.isEmpty())
                 continue;
             List<QuestionStat> stats = stats(e.getId(), graded);
@@ -179,7 +221,8 @@ public class ResultsService {
             Submission s = byStudent.get(student.getId());
             StudentStatus status = status(s);
             List<String> cells = new ArrayList<>(List.of(name(student), student.getEmail(),
-                switch (status) { case GRADED -> "corrigé"; case IN_PROGRESS -> "en cours"; case NOT_STARTED -> "non commencé"; },
+                switch (status) { case GRADED -> "corrigé"; case SUBMITTED -> "envoyé"; case IN_PROGRESS -> "en cours";
+                    case NOT_STARTED -> "non commencé"; },
                 s == null || s.getScore() == null ? "" : String.valueOf(s.getScore()),
                 s == null || s.getTotal() == null ? "" : String.valueOf(s.getTotal()),
                 s == null || s.getGradedAt() == null ? "" : date.format(s.getGradedAt())));
@@ -227,7 +270,8 @@ public class ResultsService {
     }
 
     private static StudentStatus status(Submission s) {
-        return s == null ? StudentStatus.NOT_STARTED : s.isGraded() ? StudentStatus.GRADED : StudentStatus.IN_PROGRESS;
+        return s == null ? StudentStatus.NOT_STARTED : s.isGraded() ? StudentStatus.GRADED
+            : s.isSubmitted() ? StudentStatus.SUBMITTED : StudentStatus.IN_PROGRESS;
     }
 
     static String name(User u) {

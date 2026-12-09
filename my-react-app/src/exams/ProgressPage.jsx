@@ -46,11 +46,12 @@ export default function ProgressPage() {
                                             <p className="truncate font-medium text-foreground">{r.title}</p>
                                             <div className="mt-1 text-xs text-muted-foreground">
                                                 {graded ? <>Note officielle <Score score={s.score} total={s.total} className="text-xs" /></>
-                                                    : <Pill tone={s ? "warn" : "primary"}>{s ? "En cours" : "À faire"}</Pill>}
+                                                    : <Pill tone={!s ? "primary" : s.status === "SUBMITTED" ? "neutral" : "warn"}>
+                                                        {!s ? "À faire" : s.status === "SUBMITTED" ? "Envoyé · en attente des résultats" : "En cours"}</Pill>}
                                             </div>
                                         </div>
                                         <Link to={graded ? `/examens/${r.examId}/rapport` : `/examens/${r.examId}`}
-                                            className="shrink-0 text-sm font-medium text-primary hover:underline">{graded ? "Rapport" : "Continuer"}</Link>
+                                            className="shrink-0 text-sm font-medium text-primary hover:underline">{graded ? "Rapport" : s?.status === "SUBMITTED" ? "Voir" : "Continuer"}</Link>
                                     </div>
                                     {r.practiceCount > 0 && (
                                         <div className="mt-3 flex items-end justify-between gap-4 border-t pt-3">

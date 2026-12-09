@@ -110,13 +110,31 @@ public class DocumentService {
         return saved;
     }
 
+    // A file that is not a Q&A document (an exam's test or answer file, a course of the "Cours" tab),
+    // already checked by its service: stored, never chunked nor embedded (only COURSE files are, D-14)
+    @Transactional
+    public FileEntity storeFile(byte[] bytes, String name, String contentType, FileKind kind) {
+        if (kind == FileKind.COURSE)
+            throw new IllegalArgumentException("A course document goes through store().");
+        FileEntity saved = documentRepository.save(new FileEntity(name, contentType, bytes.length, kind,
+            currentUser.tenantId(), currentUser.userId()));
+        fileContentRepository.save(new FileContent(saved.getId(), bytes));
+        return saved;
+    }
+
+    // a file's content type, within the caller's formation (null if not found)
+    @Transactional(readOnly = true)
+    public String contentType(String fileId) {
+        return documentRepository.findByIdAndTenantId(fileId, currentUser.tenantId()).map(FileEntity::getContentType).orElse(null);
+    }
+
     // a course document: the file, its bytes and its chunks. An exam's PDFs are deleted with the exam
     @Transactional
     public void delete(String id) {
         FileEntity file = documentRepository.findByIdAndTenantId(id, currentUser.tenantId())
             .orElseThrow(() -> new FileNotFoundException("Ce document n'existe pas."));
         if (file.getKind() != FileKind.COURSE)
-            throw new ConflictException("Ce fichier appartient à un test : il se gère depuis le test.");
+            throw new ConflictException("Ce fichier appartient à un test ou à un cours : il se gère depuis celui-ci.");
         deleteFile(file);
     }
 

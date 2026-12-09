@@ -58,6 +58,8 @@ found in the project. Put the PDFs there and tell me; I run the same extraction 
 |---|---|---|---|---|---|---|---|
 | Sample 1 (`local-samples/`, 9 pages, 2026-11-20), through PDFBox | 9 | 25 (printed 1–26, **no 15**) | 25 | 100 of 101: 4 per question as printed; a stray fifth line in printed Q26 (a second "D.") **dropped silently** by the model, caught by the coverage check | none in the text. **The answers are yellow highlights**: invisible to text extraction, visible in the PDF | none | the 1..n rule **failed the file** because of the printed gap; numbering by order fixed it. The section title "1. Loi n° 52.26 …" was correctly not a question. Review warnings the trainer would see: "numérotation : pas de n° 15", "ligne non reprise : n° 26 « D. 30 novembre 2023 »". 37 s, 2.7k tokens in / 2.3k out |
 
+| Sample 2 (`local-samples/`, 18 pages, 2026-11-29), decree QCM, **standard format** (slice 6), questions from pages 1–16 + the RÉPONSES section from `reponse_qcm_20_25.txt` | 18 | 50 | 50 | 200 of 200 (4 per question) | none | none (read by code) | read in 1.6 s with no model call; the 8 "Bloc" titles became topics; key 50/50 as in the answers file; no warning. The same as a Word file (automatic numbering, RÉPONSES as a table): identical. The original PDF as-is (its answer table on pages 17–18): the same 50 questions, one warning, empty key |
+
 Expected counts come from you or from reading the PDF; nothing from these files is copied into the repo.
 
 ### 1.1 What sample 1 changed (decided 2026-11-22: DESIGN.md D-38 to D-40)
@@ -316,6 +318,135 @@ otherwise. Run it with `SPRING_PROFILES_ACTIVE=dev-seed docker compose up -d bac
 the variable through, blank by default). Tests: `DemoExamTest` (the content holds together, the PDF
 prints it word for word), `DevSeedTest` (`@Tag("db")`: seeded once only, then seen through the
 student's and the owner's endpoints; nothing when the formation or the student is missing).
+
+### Slice 6 — the standard format (2026-11-29, DESIGN D-48 to D-52)
+
+Owner's idea: one PDF in a fixed layout, read by code, so most tests need no AI call. **✅ Done.**
+
+- **`QcmFormat`** (pure, no AI): `Thème :` lines, `Cas clinique (questions 2 et 3) :` / `(questions 2 à
+  4)`, questions `1-` (`1.`, `1)` too, numbers going up), options `a)` to `f)` in order, wrapped lines
+  joined, the title and instructions before question 1 ignored, headers, footers and page numbers
+  repeated at the page edges dropped. Then the `RÉPONSES` heading (or `CORRIGÉ`) alone on its line
+  and one line per question: `1 : b`, `2 : a, c`, `3) AC`, `4 : annulée`. Answers matched to the
+  questions by their printed number; a letter the question lacks, an unknown number, a missing line
+  are warnings, never guessed.
+- **`QcmExtractionService`**: cuts the text at `RÉPONSES` first (D-32 holds: the model never sees the
+  answers), tries the format, and only if something doesn't fit sends the questions to the model as
+  before, with a first warning naming what didn't fit. No length limit without the model. The draft
+  key: the RÉPONSES section, else the highlighted answer PDF uploaded apart, else highlights found
+  in the PDF itself; never published by the reading.
+- **Students get no PDF** (D-51): `GET …/test-pdf` and `…/answer-pdf` are staff-only; the answer
+  page and the report lost their PDF buttons. A graded student still sees the key in the report.
+- **Review screen** (D-52): the Questions and Corrigé tabs became one list. Each card has the
+  question's text and options with the correct ones ticked, "Annuler la question", its status (answer,
+  no answer, cancelled) and what the reading flagged about it; one "Enregistrer" saves both. "Publier
+  le test" stays disabled until "J'ai vérifié chaque question et sa réponse avec le PDF" is ticked
+  (unticked again by any edit). "Publier le corrigé" stays a separate step, after the test.
+- The upload form shows the format with an example. The dev seed's PDF (`DemoExam`) is now written
+  in the format, RÉPONSES included: a sample to hand to trainers.
+- Tests: `QcmFormatTest`; `QcmExtractionServiceTest` (the format with no model call; out of format,
+  the model without the RÉPONSES section and the key still from it; highlights fill the key);
+  `DemoExamTest` (the sample reads back as exactly the seeded questions and key, no warning, no model
+  call); `ExamFlowTest` (that sample through the upload; students 403 on both PDFs, even graded).
+
+**Then, the same day (D-53 to D-56):**
+- **Word files** (`DocxText`, JDK only): "Importer un PDF" and "Importer un Word" on the upload form;
+  the file is recognised by its bytes (an old .doc is refused with how to convert it), read like a
+  PDF, Word's automatic numbering written out, a table row as one line (so the RÉPONSES section may
+  be a two-column table in Word), no DTD ever read, parts capped at 25 MB. The review shows the text
+  the app read, with "Télécharger le Word" (`GET …/test-text`; `GET …/test-pdf` downloads a Word file).
+- **The first real QCM read with the format** (`local-samples/`, 18 pages, 50 questions, "Bloc I…VIII"
+  titles, a footer on every page, an answer table "Question 01 / Réponse : B" on pages 17–18): the
+  titles were glued to the previous option and the table to question 50. Now a section title is the
+  topic of the questions that follow, and an answers heading ("Tableau des bonnes réponses") ends
+  the questions; a table in another layout gives one warning and an empty key.
+- **Accounts:** students are created by the SUPER_ADMIN in a formation (Formations page,
+  `POST /api/admin/formations/{id}/students`); the owner creates assistants only.
+- **The assistant (Q&A) is staff only**: no student tab, `POST /api/v1/ask` 403 for a student.
+- Tests: `DocxTextTest`, `AccountRulesTest`, `QcmFormatTest` (that layout), `ExamFlowTest` (a Word
+  upload through HTTP; an old .doc refused).
+
+### Slice 7 — sending the exam, the Students tab (2026-11-29, DESIGN D-57, D-58) ✅
+
+- **Sending:** `POST /api/v1/exams/{id}/submission/submit` ("Envoyer mes réponses", at the end of the
+  exam page, after a confirmation that names the blank questions). `SUBMITTED` (V4: the status check
+  and `submission.submitted_at`, filled for the copies graded before): frozen (a save is a 409),
+  visible to the trainer (`…/results/{studentId}` is a 409 before), graded at once if the key is
+  published; `AnswerKeyService.publish` grades every sent copy (`RegradeService.gradeSubmitted`). The
+  student sees a sent copy read-only, with when it was sent, until the report opens.
+- **Results:** a "Envoyé" status between "En cours" and "Corrigé", a `submitted` count, `submittedAt`
+  per row; the CSV says "envoyé".
+- **Students tab** (`Students.jsx` `/etudiants`, `StudentPage.jsx` `/etudiants/:id`):
+  `GET /api/v1/students` (sent / published, graded, average, last sent), `GET
+  /api/v1/students/{id}/results` (every published test); a sent test opens the copy (`ReportPage`,
+  which goes back to the student's page).
+- Tests: `ExamFlowTest` (hidden until sent, frozen once sent, graded by the key's publication, graded
+  at once after it, the Students tab and its tenant scoping).
+- **Two tabs** (D-59): "Importer des tests" (`/tests`, unchanged) and "Tests" (`ReviewTests.jsx`,
+  `/resultats`: the published tests with a search and a filter on the key; `/resultats/:id` is the
+  test's stats and its sent copies, `/resultats/:id/:studentId` a copy). `GET /api/v1/analytics`
+  gives each test's `sent` count.
+
+### Slice 8 — notifications, courses, branches and themes (2026-11-30, DESIGN D-60 to D-62) ✅
+
+- **Notifications** (V5 `notification`): `NotificationService` (the events, the caller's own list),
+  `GET /api/v1/notifications`, `…/unread`, `POST …/{id}/read`, `POST …/read-all`. Fired by
+  `ExamService.publish`, `AttemptService` (a copy sent, once), `AnswerKeyService` (the copies graded
+  when the key is published; the scores a key fix changed, from `RegradeService`), `CourseService`
+  and `QcmExtractionService` (the AI's reading done or failed). `NotificationBell.jsx` in both headers.
+- **Courses** (V6 `course`, `files.kind` LESSON): `CourseService`, `GET/POST /api/v1/courses`,
+  `GET /api/v1/courses/{id}/file` (a download), `DELETE /api/v1/courses/{id}`; `Courses.jsx` (`/cours`).
+- **Themes** (V6 `theme`, `exam_theme`): `ThemeService` (find or create by branch and name, whatever
+  the case), `GET /api/v1/themes`, `PUT /api/v1/exams/{id}/themes`; the exam's themes in its detail,
+  its summary and the Tests tab (filter by branch and theme); `components/themes.jsx`, `lib/themes.js`.
+- **Announcements** (D-63, V7 `announcement`, `notification.announcement_id`): `AnnouncementService`,
+  `GET/POST /api/v1/announcements`, `DELETE /api/v1/announcements/{id}`; `Announcements.jsx`
+  (`/annonces`), a link from the bell.
+- Tests: `ExamFlowTest` (`notificationsFollowTheExam`, `coursesUnderThemesAndTestsTaggedWithThem`,
+  `anAnnouncementReachesTheWholeFormation`).
+
+### Slice 9 — when the results go out (2026-12-03, DESIGN D-64) ✅
+
+- V8 `exam.key_release_at`. `POST /api/v1/exams/{id}/publish {now: true} | {at}` (required when the
+  key is complete), `PUT /api/v1/exams/{id}/results` (choose, change, or now; once published, key
+  complete, results not out). `AnswerKeyService.publishTest / setResults / releaseScheduled`,
+  `ResultsReleaseJob` (`@Scheduled`, every minute, `app.results.release-check-ms`; `SchedulingConfig`).
+  A key edit that leaves it incomplete, or a structural question edit, is refused while a release is set.
+- UI: "Publier le test" opens a panel with the choice (`components/results.jsx`); the test's
+  "Résultats" card (choose, "Modifier la date", "Publier maintenant"); "Résultats le …" for students,
+  in the Tests tab and on the sent copy.
+- Tests: `ExamFlowTest.theResultsGoOutWhenTheTrainerChose`.
+
+### Slice 10 — the question bank (2026-12-03, DESIGN D-65) ✅
+
+- V9: `exam_question.theme_id`, `exam.branch`, `exam.default_theme_id`. `POST /api/v1/exams` takes
+  `branch` and `theme`; the reading classifies each question (`QcmExtractionService.classify`, with
+  `ThemeService.findOrCreateIn` in the exam's formation); `PUT …/questions` takes each question's
+  `theme {branch, name}`; the exam detail gives each question's `theme`.
+- `BankService`: `GET /api/v1/bank` (distinct questions per theme, answered ones, unclassified),
+  `GET /api/v1/bank/themes/{id}`, `POST /api/v1/bank/generate` (`picks` per theme, or `mixed`
+  `{branches: [{branch, themeIds, platform, count}]}`, a count per branch; a draft, its key, a PDF from `QcmPdfWriter`, shared with the dev seed's
+  sample). `POST /api/v1/exams/{id}/classify {branch, theme?, overwrite}` classifies a whole test;
+  `GET /api/v1/bank/unclassified` lists the unclassified questions, each classified by hand in the
+  bank ("À classer") with `POST /api/v1/bank/questions/classify {examId, questionNo, branch, theme}`.
+- UI: `StaffExams` (upload only: branch, theme, file; links to the bank and the generator),
+  `ReviewTests` (drafts to check on top), the cards' "Classement" (branch, theme), `QuestionBank`
+  (`/tests/banque`), `GenerateTest` (`/tests/generer`).
+- Tests: `ExamFlowTest.questionsGoToTheBankAndTestsAreGeneratedFromIt`, `aWholeTestIsClassifiedThenMixedTestsAreDrawn`,
+  `unclassifiedQuestionsAreClassifiedOneByOneFromTheBank`.
+
+### Slice 11 — the platform's bank (2026-12-03, DESIGN D-66) ✅
+
+- V10: `platform_question` (global), `exam_question.platform_question_id`. `PlatformBankFile` reads
+  the JSON (branch from `"theme"`, options by letter, optional `"answer"`), `PlatformBankImport`
+  adds new questions at startup from `resources/platform-bank/*.json` (`app.platform-bank.*`).
+- `BankService`: `GET /api/v1/bank` gives `platform [{branch, questions, answered}]`;
+  `GET /api/v1/bank/platform/{branch}` (search, pages); `generate` takes `platformPicks` and a
+  branch's `platform: true` in a mix. The formation's own bank leaves out the linked questions; their answers
+  in its keys are remembered. `replaceQuestions` keeps the link (by `from`), `classify` skips them.
+- UI: `GenerateTest` (the option and a "Banque de la plateforme" row per branch), `QuestionBank`
+  (tabs "Vos questions" / "Banque de la plateforme"), `ExamEditor` (the card's chip).
+- Tests: `PlatformBankFileTest`, `ExamFlowTest.thePlatformsBankStaysApartAndCanBeMixedIn`.
 
 ## 3. Housekeeping (small, first commits of slice 1)
 

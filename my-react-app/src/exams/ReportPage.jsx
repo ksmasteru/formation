@@ -2,9 +2,9 @@
 // student's choices and the correct ones; "Mes erreurs" keeps the wrong and blank ones. Three uses:
 // the student's submission (/examens/:id/rapport), a practice attempt
 // (/entrainement/:examId/:attemptId/rapport), and a student's answers for the trainer
-// (/tests/:id/resultats/:studentId).
+// (/resultats/:id/:studentId).
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Dumbbell } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
@@ -15,6 +15,7 @@ import { dateTime } from "../lib/exams";
 import { serverMessage } from "../lib/format";
 
 export default function ReportPage({ kind = "submission" }) {
+    const location = useLocation();
     const params = useParams();
     const examId = kind === "practice" ? params.examId : params.id;
     const navigate = useNavigate();
@@ -47,11 +48,14 @@ export default function ReportPage({ kind = "submission" }) {
         }
     };
 
-    const back = kind === "staff" ? { to: `/tests/${examId}/resultats`, label: "Résultats du test" }
+    // a copy opened from a student's page (the Students tab) goes back there
+    const from = location.state?.from;
+    const back = kind === "staff" && from ? from
+        : kind === "staff" ? { to: `/resultats/${examId}`, label: "Le test" }
         : kind === "practice" ? { to: "/entrainement", label: "Entraînement" } : { to: "/entrainement", label: "Entraînement" };
     const graded = report?.attempt?.status === "GRADED";
     return (
-        <Layout active={kind === "staff" ? "tests" : kind === "practice" ? "practice" : "exams"}>
+        <Layout active={kind === "staff" ? (from ? "students" : "results") : kind === "practice" ? "practice" : "exams"}>
             <Link to={back.to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="size-4" aria-hidden="true" />{back.label}
             </Link>
@@ -65,7 +69,8 @@ export default function ReportPage({ kind = "submission" }) {
                         </p>
                         <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{report.title}</h1>
                         <p className="mt-1 text-sm text-muted-foreground">
-                            {graded ? `Corrigé le ${dateTime(report.attempt.gradedAt)}` : "En cours : l'étudiant n'a pas encore demandé sa correction."}
+                            {graded ? `Corrigé le ${dateTime(report.attempt.gradedAt)}`
+                                : `Envoyée le ${dateTime(report.attempt.submittedAt)} · corrigée dès la publication du corrigé.`}
                         </p>
                     </header>
                     <div className="mt-5">
@@ -76,8 +81,9 @@ export default function ReportPage({ kind = "submission" }) {
                                         <Dumbbell aria-hidden="true" />{kind === "practice" ? "Recommencer" : "S'entraîner sur ce test"}
                                     </Button>
                                 )}
-                                <PdfButton path={`/api/v1/exams/${examId}/test-pdf`} title={report.title} label="Sujet" />
-                                {exam?.hasAnswerPdf && (graded || kind === "staff") && (
+                                {/* students never get the PDFs (DESIGN D-51): the report shows them the key */}
+                                {kind === "staff" && <PdfButton path={`/api/v1/exams/${examId}/test-pdf`} title={report.title} label="Sujet" />}
+                                {kind === "staff" && exam?.hasAnswerPdf && (
                                     <PdfButton path={`/api/v1/exams/${examId}/answer-pdf`} title={`${report.title} : corrigé`} label="Corrigé (PDF)" />
                                 )}
                             </>

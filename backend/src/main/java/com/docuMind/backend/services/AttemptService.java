@@ -51,11 +51,14 @@ public class AttemptService {
     private final PracticeAttemptRepository practiceRepository;
     private final GradingService gradingService;
     private final CurrentUser currentUser;
+    private final NotificationService notificationService;
 
     public AttemptService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                           AnswerKeyRepository answerKeyRepository, SubmissionRepository submissionRepository,
                           PracticeAttemptRepository practiceRepository, GradingService gradingService,
-                          CurrentUser currentUser) {
+                          CurrentUser currentUser,
+                          NotificationService notificationService) {
+        this.notificationService = notificationService;
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.answerKeyRepository = answerKeyRepository;
@@ -74,7 +77,7 @@ public class AttemptService {
             .orElseThrow(() -> new NotFoundException("Vous n'avez pas encore commencé ce test.")));
     }
 
-    // the whole answer map; the first save creates the submission. 409 once it is GRADED
+    // the whole answer map; the first save creates the submission. 409 once it is sent
     @Transactional
     public AttemptView saveSubmission(String examId, Map<String, String> answers) {
         Exam exam = publishedExam(examId, true);
@@ -82,12 +85,36 @@ public class AttemptService {
         return AttemptView.of(save(submission, answers, submissionRepository::save));
     }
 
-    // "Grade me": needs the published key; then frozen. Grading an already graded one changes nothing
+    // "Envoyer mes réponses" (D-57): frozen, and the trainer sees it from now on. Graded at once if the
+    // key is published, else when it is (AnswerKeyService.publish). Sending it again changes nothing
+    @Transactional
+    public AttemptView submitSubmission(String examId) {
+        Exam exam = publishedExam(examId, true);
+        Submission submission = submission(exam);
+        sendOnce(exam, submission);
+        if (exam.isKeyPublished())
+            return AttemptView.of(grade(exam, submission, submissionRepository::save));
+        return AttemptView.of(submissionRepository.save(submission));
+    }
+
+    // Sending and grading in one step, once the key is published (409 before); kept for the clients
+    // of before D-57. Grading an already graded one changes nothing
     @Transactional
     public AttemptView gradeSubmission(String examId) {
         Exam exam = publishedExam(examId, true);
         Submission submission = submission(exam);
+        if (!submission.isGraded() && !exam.isKeyPublished())
+            throw new ConflictException("Le corrigé n'est pas encore publié : la correction sera possible ensuite.");
+        sendOnce(exam, submission);
         return AttemptView.of(grade(exam, submission, submissionRepository::save));
+    }
+
+    // sent now (not again): the trainer and the assistants are told (D-60)
+    private void sendOnce(Exam exam, Submission submission) {
+        if (submission.isSubmitted())
+            return;
+        submission.submit();
+        notificationService.copySent(exam, submission.getStudentId());
     }
 
     // ---- practice ----
@@ -194,7 +221,7 @@ public class AttemptService {
 
     private Report report(Exam exam, BaseAttempt attempt) {
         if (!attempt.isGraded())
-            throw new ConflictException("Le rapport s'ouvre une fois la copie corrigée (« Me corriger »).");
+            throw new ConflictException("Le rapport s'ouvre une fois la copie corrigée.");
         List<ReportRow> rows = Reports.rows(questionRepository.findByExamIdOrderByQuestionNo(exam.getId()),
             answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()), attempt.getAnswers());
         return new Report(exam.getId(), exam.getTitle(), null, AttemptView.of(attempt), Reports.count(rows, Outcome.RIGHT),
@@ -232,6 +259,8 @@ public class AttemptService {
     private <T extends BaseAttempt> T save(T attempt, Map<String, String> answers, java.util.function.Function<T, T> saver) {
         if (attempt.isGraded())
             throw new ConflictException("Corrigé : les réponses ne peuvent plus changer.");
+        if (attempt.getStatus() == AttemptStatus.SUBMITTED)
+            throw new ConflictException("Copie envoyée : les réponses ne peuvent plus changer.");
         attempt.setAnswers(AnswerNormaliser.normaliseAll(answers, questionRepository.findByExamIdOrderByQuestionNo(attempt.getExamId())));
         return saver.apply(attempt);
     }

@@ -9,6 +9,7 @@ import { LogOut, Menu, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./AuthContext";
 import { ThemeToggle } from "./ThemeToggle";
+import NotificationBell from "./NotificationBell";
 import AppLogo, { APP_NAME } from "./AppLogo";
 import { NAV_LINKS, NAV_SECTIONS, ROLE_LABEL, homeFor, tabsFor } from "./roleTabs";
 
@@ -172,6 +173,7 @@ export default function AppShell({ active, contentClass, children }) {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-4">
+            <NotificationBell className={cn("flex items-center justify-center p-1.5", LOOK.icon)} />
             <ThemeToggle className={cn("flex items-center justify-center p-1.5", LOOK.icon)} />
             <span className="h-6 w-px bg-border" aria-hidden="true" />
             <AccountMenu />

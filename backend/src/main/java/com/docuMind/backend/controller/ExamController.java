@@ -26,7 +26,13 @@ import com.docuMind.backend.model.ExamForms.AnswerPdfResult;
 import com.docuMind.backend.model.ExamForms.ExamDetail;
 import com.docuMind.backend.model.ExamForms.ExamSummary;
 import com.docuMind.backend.model.ExamForms.QuestionsInput;
+import com.docuMind.backend.model.BankForms.ClassifyInput;
+import com.docuMind.backend.model.ExamForms.ResultsInput;
+import com.docuMind.backend.model.enums.Branch;
+import com.docuMind.backend.model.ExamForms.SourceText;
+import com.docuMind.backend.model.CourseForms.ThemesInput;
 import com.docuMind.backend.services.DocumentService.StoredFile;
+import com.docuMind.backend.services.AnswerKeyService;
 import com.docuMind.backend.services.ExamService;
 
 import jakarta.validation.Valid;
@@ -39,9 +45,11 @@ import jakarta.validation.Valid;
 public class ExamController {
 
     private final ExamService examService;
+    private final AnswerKeyService answerKeyService;
 
-    public ExamController(ExamService examService) {
+    public ExamController(ExamService examService, AnswerKeyService answerKeyService) {
         this.examService = examService;
+        this.answerKeyService = answerKeyService;
     }
 
     // GET /api/v1/exams: staff every exam, a student the published ones with their own submission
@@ -62,8 +70,10 @@ public class ExamController {
     // questions are read (or EXTRACTION_FAILED with the reason)
     @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ExamDetail> create(@RequestParam String title, @RequestParam MultipartFile file) throws IOException {
-        return ResponseEntity.status(HttpStatus.CREATED).body(examService.create(title, file));
+    public ResponseEntity<ExamDetail> create(@RequestParam String title, @RequestParam MultipartFile file,
+                                             @RequestParam(required = false) Branch branch,
+                                             @RequestParam(required = false) String theme) throws IOException {
+        return ResponseEntity.status(HttpStatus.CREATED).body(examService.create(title, file, branch, theme));
     }
 
     // PUT /api/v1/exams/{id}/questions: the whole list, in order. 409 once a student has started it
@@ -73,11 +83,36 @@ public class ExamController {
         return examService.replaceQuestions(id, body.questions());
     }
 
-    // POST /api/v1/exams/{id}/publish: DRAFT -> PUBLISHED, students see it
+    // PUT /api/v1/exams/{id}/themes {themes: [{branch, name}]}: what the test is about, any mix of the
+    // two branches (D-62); a new name is created in its branch
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
+    @PutMapping("/{id}/themes")
+    public ExamDetail setThemes(@PathVariable String id, @Valid @RequestBody ThemesInput body) {
+        return examService.setThemes(id, body.themes());
+    }
+
+    // POST /api/v1/exams/{id}/classify {branch, theme?, overwrite}: the test's questions in this branch,
+    // each under its own label from the file, else this theme (D-65)
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
+    @PostMapping("/{id}/classify")
+    public ExamDetail classify(@PathVariable String id, @Valid @RequestBody ClassifyInput body) {
+        return examService.classify(id, body.branch(), body.theme(), body.overwrite());
+    }
+
+    // POST /api/v1/exams/{id}/publish {now: true} | {at: "2026-12-12T17:00:00Z"}: DRAFT -> PUBLISHED, students
+    // see it. When its key is complete, when the results go out is required (D-64); otherwise no body
     @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @PostMapping("/{id}/publish")
-    public ExamDetail publish(@PathVariable String id) {
-        return examService.publish(id);
+    public ExamDetail publish(@PathVariable String id, @RequestBody(required = false) ResultsInput results) {
+        return answerKeyService.publishTest(id, results);
+    }
+
+    // PUT /api/v1/exams/{id}/results {now: true} | {at: …}: when the results go out, chosen once the key is
+    // complete, changed until they are out (D-64)
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
+    @PutMapping("/{id}/results")
+    public ExamDetail setResults(@PathVariable String id, @RequestBody ResultsInput results) {
+        return answerKeyService.setResults(id, results);
     }
 
     // POST /api/v1/exams/{id}/extraction: reads the questions again (before publishing; replaces them
@@ -96,11 +131,21 @@ public class ExamController {
         return ResponseEntity.noContent().build();
     }
 
-    // GET /api/v1/exams/{id}/test-pdf: shown in the browser
-    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT', 'STUDENT')")
+    // GET /api/v1/exams/{id}/test-pdf: the test file, to staff only (students answer in the app and
+    // never get it, it may hold the RÉPONSES section: DESIGN D-51). A PDF is shown in the browser, a
+    // Word file (D-53) is downloaded
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @GetMapping("/{id}/test-pdf")
     public ResponseEntity<ByteArrayResource> testPdf(@PathVariable String id) {
-        return inlinePdf(examService.testPdf(id));
+        return file(examService.testPdf(id));
+    }
+
+    // GET /api/v1/exams/{id}/test-text: {fileName, testFile, text}, the text the questions were read
+    // from: the review shows it next to the cards for a Word file
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
+    @GetMapping("/{id}/test-text")
+    public SourceText testText(@PathVariable String id) {
+        return examService.testText(id);
     }
 
     // PUT /api/v1/exams/{id}/test-pdf (multipart: file): another test PDF, before publishing only
@@ -110,11 +155,11 @@ public class ExamController {
         return examService.replaceTestPdf(id, file);
     }
 
-    // GET /api/v1/exams/{id}/answer-pdf: staff always, a student once their submission is graded (rule 9)
-    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT', 'STUDENT')")
+    // GET /api/v1/exams/{id}/answer-pdf: staff only (a graded student sees the key in their report, D-51)
+    @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @GetMapping("/{id}/answer-pdf")
     public ResponseEntity<ByteArrayResource> answerPdf(@PathVariable String id) {
-        return inlinePdf(examService.answerPdf(id));
+        return file(examService.answerPdf(id));
     }
 
     // PUT /api/v1/exams/{id}/answer-pdf (multipart: file): the answer PDF, correct options highlighted;
@@ -125,12 +170,16 @@ public class ExamController {
         return examService.setAnswerPdf(id, file);
     }
 
-    // the file name is encoded (RFC 5987): French names, accents
-    private static ResponseEntity<ByteArrayResource> inlinePdf(StoredFile stored) {
+    // a PDF inline, anything else (a Word file) as a download; the file name is encoded (RFC 5987):
+    // French names, accents
+    private static ResponseEntity<ByteArrayResource> file(StoredFile stored) {
+        boolean pdf = MediaType.APPLICATION_PDF_VALUE.equals(stored.file().getContentType());
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentDisposition(ContentDisposition.inline().filename(stored.file().getName(), StandardCharsets.UTF_8).build());
+        headers.setContentDisposition((pdf ? ContentDisposition.inline() : ContentDisposition.attachment())
+            .filename(stored.file().getName(), StandardCharsets.UTF_8).build());
         headers.setContentLength(stored.data().length);
-        return ResponseEntity.ok().headers(headers).contentType(MediaType.APPLICATION_PDF)
+        return ResponseEntity.ok().headers(headers)
+            .contentType(pdf ? MediaType.APPLICATION_PDF : MediaType.parseMediaType(stored.file().getContentType()))
             .body(new ByteArrayResource(stored.data()));
     }
 }

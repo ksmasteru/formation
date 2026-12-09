@@ -151,6 +151,14 @@ public final class QcmText {
         return n.replaceAll("\\s+", " ").strip().toLowerCase();
     }
 
+    // a question's wording, case, spaces and apostrophes aside: one question of a bank per wording (D-65, D-66)
+    public static String wording(String context, String stem, List<String> options) {
+        StringBuilder w = new StringBuilder(norm(context)).append('|').append(norm(stem));
+        for (String o : options)
+            w.append('|').append(norm(o));
+        return w.toString();
+    }
+
     static String topic(String t) {
         if (t == null || t.isBlank())
             return null;

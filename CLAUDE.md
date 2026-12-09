@@ -2,7 +2,8 @@
 
 Multi-tenant exam-prep platform for Moroccan nursing trainings ("formations"): one formation = one
 tenant; roles SUPER_ADMIN, OWNER (trainer), ASSISTANT, STUDENT. Course documents + a RAG Q&A over
-them work, and so do the exams (extracted questions, key from the answer PDF, submissions, practice,
+them work, and so do the exams (one PDF or Word file in the standard format read by code with its
+RÉPONSES section, any other layout read by the AI; submissions, practice,
 reports, progress, results, dashboard; docs/EXAM_PLAN.md). A `dev-seed` profile adds an invented demo exam (README.md). Open: E-1 to E-6.
 
 **Read [docs/DESIGN.md](docs/DESIGN.md) before building features.** It holds the product rules,
@@ -40,6 +41,7 @@ Frontend: `cd my-react-app && npm run lint && npm run build`.
 - **Tenant isolation:** services get the tenant only from `CurrentUser.tenantId()`, never from the
   request or `user.getTenantId()`. Tenant-owned entities extend `TenantOwned`. Repository lookups
   are `…AndTenantId`; native (pgvector) queries filter `tenant_id` by hand. Another formation's row → 404.
+  One global table on purpose: `platform_question` (the platform's bank, DESIGN D-66), read-only to formations.
 - **Roles:** `@PreAuthorize("hasRole(...)")` on controllers. Role strings aren't compile-checked:
   grep after any role change.
 - **Files:** only `FileKind.COURSE` files are chunked and embedded. QCM / CORRECTION files must never reach the Q&A.

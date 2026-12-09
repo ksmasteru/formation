@@ -1,6 +1,7 @@
 package com.docuMind.backend.controller;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.ContentDisposition;
@@ -17,6 +18,7 @@ import com.docuMind.backend.model.ResultForms.ExamAnalytics;
 import com.docuMind.backend.model.ResultForms.ExamResults;
 import com.docuMind.backend.model.ResultForms.FormationAnalytics;
 import com.docuMind.backend.model.ResultForms.Report;
+import com.docuMind.backend.model.ResultForms.StudentOverview;
 import com.docuMind.backend.model.ResultForms.StudentResults;
 import com.docuMind.backend.services.ResultsService;
 
@@ -53,6 +55,12 @@ public class ResultsController {
         headers.setContentDisposition(ContentDisposition.attachment().filename(resultsService.csvName(id), StandardCharsets.UTF_8).build());
         return ResponseEntity.ok().headers(headers).contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
             .contentLength(body.length).body(new ByteArrayResource(body));
+    }
+
+    // GET /api/v1/students: the Students tab, each student's sent exams and average (D-58)
+    @GetMapping("/students")
+    public List<StudentOverview> students() {
+        return resultsService.studentsOverview();
     }
 
     // GET /api/v1/students/{id}/results: one student across the published exams

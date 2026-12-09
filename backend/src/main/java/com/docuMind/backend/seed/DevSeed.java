@@ -141,6 +141,7 @@ public class DevSeed implements CommandLineRunner {
 
         Submission submission = new Submission(tenantId, exam.getId(), studentId);
         submission.setAnswers(AnswerNormaliser.normaliseAll(DemoExam.answers(), questions));
+        submission.submit();
         GradingService.Grade grade = gradingService.grade(submission.getAnswers(), key);
         submission.grade(grade.score(), grade.total());
         submissionRepository.save(submission);

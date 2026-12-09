@@ -16,6 +16,9 @@ public interface AnswerKeyRepository extends JpaRepository<AnswerKey, AnswerKey.
 
     List<AnswerKey> findByExamIdOrderByQuestionNo(String examId);
 
+    // the question bank's answers (exam ids from tenant-scoped exams)
+    List<AnswerKey> findByExamIdIn(java.util.Collection<String> examIds);
+
     // the key is replaced as a whole
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from AnswerKey k where k.examId = :examId")

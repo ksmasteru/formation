@@ -26,8 +26,8 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 | Package | Contents |
 |---|---|
-| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV) |
-| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` + `QcmText` (questions from the test PDF), `AnswerPdfKeyReader` (key from the answer PDF's highlights), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
+| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV; the Students tab: `/api/v1/students`, `/api/v1/students/{id}/results`) |
+| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` (the reading of a PDF or a Word file (`DocxText`): the standard format by `QcmFormat`, any other layout by the model, `QcmText` for both), `AnswerPdfKeyReader` (key from yellow highlights), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
 | `security/` | `JwtService`, `JwtAuthenticationFilter`, `AuthUser`, `CurrentUser`, refresh tokens (`RefreshToken*`), login links (`LoginLink*`) |
 | `config/` | `SecurityConfig`, `RateLimiter`, `PasswordChangeInterceptor`, `WebMvcConfig`, `AsyncConfig`, `RedisCacheConfig`, `CacheResetOnStartup`, `AnalysisServiceHealthIndicator` |
 | `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`, `Exam`, `ExamQuestion`, `AnswerKey`, `Submission`, `PracticeAttempt`; superclasses `TenantOwned`, `BaseAttempt`; DTOs `AccountForms`, `ExamForms`, `ResultForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict`, `ExamStatus`, `AttemptStatus` |
@@ -48,12 +48,22 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 | `GET /api/v1/users/me`, `POST /me/password`, `POST /me/first-password` | any signed-in user | own account; password change; first password after a login link |
 | `GET /api/v1/users` | SUPER_ADMIN | every account |
 | `GET/POST /api/admin/formations` | SUPER_ADMIN | formations; a new formation with its owner |
-| `GET/POST /api/v1/members`, `GET/PUT/DELETE /{id}`, `POST /{id}/password`, `POST/DELETE /{id}/login-link` | OWNER | the formation's assistants and students |
+| `POST /api/admin/formations/{id}/students` | SUPER_ADMIN | a student account in that formation (D-54) |
+| `GET/POST /api/v1/members`, `GET/PUT/DELETE /{id}`, `POST /{id}/password`, `POST/DELETE /{id}/login-link` | OWNER | the formation's assistants and students; creates assistants only (a student: 403, D-54) |
 | `GET /api/v1/files?q=` | members of a formation | the COURSE documents |
 | `GET /api/v1/files/id/{id}`, `/preview/id/{id}` | members of a formation | download / inline (students: COURSE files only; an exam's PDFs go through `/api/v1/exams`) |
 | `POST /api/v1/files/upload`, `DELETE /delete/id/{id}` | OWNER, ASSISTANT | a course document (an exam's PDF: 409, it goes with the exam) |
-| `/api/v1/exams/**`, `/api/v1/practice/**` | OWNER, ASSISTANT, STUDENT | exams, key, submissions, practice: the table in [EXAM_PLAN.md](EXAM_PLAN.md) slice 1c |
-| `POST /api/v1/ask` | members of a formation, rate-limited | `{question, fileId?}` → an answer from the course documents |
+| `/api/v1/exams/**`, `/api/v1/practice/**` | OWNER, ASSISTANT, STUDENT | exams, key, submissions (`…/submission/submit` sends it, D-57), practice: the table in [EXAM_PLAN.md](EXAM_PLAN.md) slice 1c and slice 7. `GET …/test-pdf` and `…/answer-pdf` are OWNER, ASSISTANT only (D-51) |
+| `GET/POST /api/v1/courses`, `GET /api/v1/courses/{id}/file`, `DELETE /api/v1/courses/{id}` | members (upload, delete: OWNER, ASSISTANT) | the "Cours" tab: PDFs by branch and theme, downloaded (D-61) |
+| `GET /api/v1/themes` | OWNER, ASSISTANT | the formation's themes per branch, for the suggestions (D-62) |
+| `GET /api/v1/bank`, `GET /api/v1/bank/themes/{id}`, `POST /api/v1/bank/generate` | OWNER, ASSISTANT | the question bank by branch and theme, a test generated from it, per theme or mixed (D-65) |
+| `GET /api/v1/bank/unclassified`, `POST /api/v1/bank/questions/classify` | OWNER, ASSISTANT | the bank's unclassified questions, one by one; one put in a branch and theme by hand, with its copies in the formation's tests (D-65) |
+| `GET /api/v1/bank/platform/{branch}?q=&page=&size=` | OWNER, ASSISTANT | the platform's bank (D-66), a branch's questions not already in the formation's own bank, with the answer the formation gave them, else the platform's; `generate` takes `picks [{themeId, count}]` and `platformPicks [{branch, count}]`, or `mixed {branches: [{branch, themeIds, platform, count}]}` (a count per branch) |
+| `POST /api/v1/exams/{id}/classify` | OWNER, ASSISTANT | a whole test's questions put in a branch and their themes (D-65) |
+| `POST /api/v1/exams/{id}/publish`, `PUT /api/v1/exams/{id}/results` | OWNER, ASSISTANT | when the results go out: now or at a date (D-64); `ResultsReleaseJob` releases them every minute |
+| `GET /api/v1/notifications`, `…/unread`, `POST …/{id}/read`, `POST …/read-all` | members of a formation | the caller's own notifications (D-60) |
+| `GET/POST /api/v1/announcements`, `DELETE /api/v1/announcements/{id}` | members (write, delete: OWNER, ASSISTANT) | announcements to the formation, told through the bell (D-63) |
+| `POST /api/v1/ask` | OWNER, ASSISTANT, rate-limited (hidden from students, D-55) | `{question, fileId?}` → an answer from the course documents |
 | `GET /actuator/health`, `/actuator/prometheus` | public (restrict before deploying) | health (db, redis, analysisService), metrics |
 
 ### 2.2 Security
@@ -70,7 +80,8 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 - **Tenant isolation** (DESIGN.md §5.1): services read the tenant only through
   `CurrentUser.tenantId()`, which is 403 for an account with no formation. Tenant-owned entities
   extend `TenantOwned`. Repositories query with `…AndTenantId`, and the pgvector native queries
-  filter `tenant_id` by hand. A row of another formation is a 404.
+  filter `tenant_id` by hand. A row of another formation is a 404. One global table on purpose:
+  `platform_question` (D-66), read-only to the formations.
 - **Login links** (`LoginLinkService`): for students only, one live link each, single use, 72 h. Only
   the SHA-256 of the token is stored. Signing in with one sets `must_change_password`, and
   `PasswordChangeInterceptor` answers 403 `PASSWORD_CHANGE_REQUIRED` to every call except
@@ -80,7 +91,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 ### 2.3 Data
 
-The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`, `V3__topics_and_warnings.sql`) and
+The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`, … `V10__platform_bank.sql`) and
 checked by Hibernate at startup (`ddl-auto=validate`). An entity change needs a new migration.
 
 | Table | Notes |
@@ -92,8 +103,9 @@ checked by Hibernate at startup (`ddl-auto=validate`). An entity change needs a 
 | `file_contents` | the bytes (`bytea`), same id as `files` |
 | `document_chunks` | COURSE files only: 500-word chunks (100 overlap), `embedding vector(1536)`, `tenant_id` |
 | `ask_interaction`, `ask_interaction_source` | each Q&A question: answer, outcome, the chunks given and which ones were used |
-| `exam` | a test: `status` (EXTRACTING / DRAFT / EXTRACTION_FAILED / PUBLISHED), `qcm_file_id` (test PDF), `correction_file_id` (answer PDF), `key_published_at` |
-| `exam_question` | PK (`exam_id`, `question_no` 1..n in the PDF's order), `source_no` (printed number), `context`, `stem`, `options` jsonb (2 to 6) |
+| `exam` | a test: `status` (EXTRACTING / DRAFT / EXTRACTION_FAILED / PUBLISHED), `qcm_file_id` (the test PDF, often with its RÉPONSES section), `correction_file_id` (a highlighted answer PDF, optional), `key_published_at`. Both PDFs are staff-only |
+| `exam_question` | PK (`exam_id`, `question_no` 1..n in the PDF's order), `source_no` (printed number), `context`, `stem`, `options` jsonb (2 to 6), `theme_id`, `platform_question_id` (drawn from the platform's bank) |
+| `platform_question` | the platform's bank (D-66), **global, no `tenant_id`**: `branch`, `source`, `stem`, `options` jsonb, `correct_options` (null: unknown), `wording` (hash, unique); filled at startup from `resources/platform-bank/*.json` by `PlatformBankImport` |
 | `answer_key` | PK (`exam_id`, `question_no`), `correct_options` sorted letters ("AC"), `cancelled` |
 | `submission` | a student's first attempt, unique (`exam_id`, `student_id`); `answers` jsonb, `status`, `score`/`total` |
 | `practice_attempt` | retakes after a graded submission; at most one IN_PROGRESS per student and exam (partial unique index) |
@@ -126,8 +138,11 @@ the test PDF once the exam is published, the answer PDF once their own submissio
 | `roleTabs.js` | role labels, each role's tabs, sidebar sections; STUDENT is the locked role (own pages only) |
 | `Layout.jsx`, `AppShell.jsx` | top bar (STUDENT, SUPER_ADMIN), sidebar frame (OWNER, ASSISTANT) |
 | `LoginPage.jsx`, `LinkLogin.jsx` (`/t/:token`), `FirstPassword.jsx` (`/bienvenue`), `Account.jsx` (`/compte`) | auth and the own account |
-| `Formations.jsx` (`/formations`) | SUPER_ADMIN: formations and their owner |
-| `Members.jsx` (`/members`), `MemberProfile.jsx` (`/members/:id`) | OWNER: assistants and students, password reset, login links, deletion |
+| `Courses.jsx` (`/cours`) | everyone: the courses by branch and theme, downloaded; staff upload and delete |
+| `NotificationBell.jsx` (in both headers) | the caller's notifications, unread count polled every 30 s |
+| `Announcements.jsx` (`/annonces`) | everyone: the announcements; staff write and delete them |
+| `Formations.jsx` (`/formations`) | SUPER_ADMIN: formations and their owner; new students, each assigned to a formation |
+| `Members.jsx` (`/members`), `MemberProfile.jsx` (`/members/:id`) | OWNER: assistants (created here) and students (created by the SUPER_ADMIN), password reset, login links, deletion |
 | `SearchPage.jsx` (`/documents`), `FilesList.jsx`, `FileItem.jsx`, `UploadPage.jsx` (`/upload`) | course documents: list, viewer (iframe/blob), download, upload |
 | `Ask.jsx`, `AskChat.jsx` (`/ask`) | the Q&A |
 | `components/ui/*` | shadcn/ui primitives; `components/page.jsx`, `components/panel.jsx`, `lib/format.js` shared parts |
@@ -139,10 +154,14 @@ viewer still uses an iframe.
 ### 3.1 Exams (`my-react-app/src/exams/`, shared parts in `components/exam.jsx`, `lib/exams.js`)
 
 Students (a bottom tab bar on a phone): `StudentExams` (/examens), `AttemptPage` (answering, for the
-submission and practice; autosave one save at a time), `ReportPage` (the report after "Me corriger",
-also the trainer's view of a student's copy), `PracticePage` (/entrainement, "Au hasard"),
-`ProgressPage` (/progression). Trainer and assistants: `StaffExams` (/tests), `ExamEditor`
-(/tests/:id: questions next to the PDF, key tab), `ExamResults` (/tests/:id/resultats), `Dashboard`
+submission and practice; autosave one save at a time; no PDF), `ReportPage` (the report after "Me corriger",
+also the trainer's view of a student's copy, with the PDFs for staff only), `PracticePage` (/entrainement, "Au hasard"),
+`ProgressPage` (/progression). Trainer and assistants: `Students` (/etudiants) and `StudentPage` (/etudiants/:id: a
+student's tests and copies), `ReviewTests` (/resultats, the "Tests" tab: the published tests, then
+`ExamResults` /resultats/:id and a copy /resultats/:id/:studentId; the drafts to check on top), `StaffExams`
+(/tests, "Importer des tests": upload only, with a branch and a theme), `QuestionBank` (/tests/banque),
+`GenerateTest` (/tests/generer), `ExamEditor`
+(/tests/:id: each question with its ticked answer next to the PDF, "J'ai vérifié" before publishing), `ExamResults` (/tests/:id/resultats), `Dashboard`
 (/tableau-de-bord). PDFs are shown with react-pdf (`PdfPages`), fetched with the bearer token.
 
 ## 4. FastAPI (`analysis-service/`)
@@ -159,7 +178,9 @@ stays UP. It will parse DOCX QCM files later.
 | `DocumentAccessTest` (web layer + real `DocumentService`) | 403 upload/delete for students, cross-tenant 404, correction hidden, only COURSE ingested, password-pending 403, SUPER_ADMIN has no documents |
 | `RefreshTokenServiceTest`, `LoginLinkServiceTest`, `RateLimiterTest`, `AskServiceTest` | rotation and reuse detection, link rules, rate limits, the citation line |
 | `AnswerNormaliserTest`, `GradingServiceTest` | answer letters, exact-match grading, cancelled questions |
-| `ExamFlowTest` (`@Tag("db")`, HTTP against `formation_test`) | the exam flow, roles, cross-tenant 404, rule 9, practice, re-grade, question locks, concurrent first saves |
+| `QcmFormatTest`, `QcmTextTest`, `QcmExtractionServiceTest`, `AnswerPdfKeyReaderTest`, `DocxTextTest` | the standard format and its RÉPONSES section, section titles, headers and footers, the model's path (mocked; never the RÉPONSES section), the key from highlights; Word files (automatic numbering, tables, tracked deletions, no DTD) |
+| `AccountRulesTest` (web layer, real security chain) | students created by the SUPER_ADMIN only, assistants by the OWNER; the assistant (Q&A) refused to students |
+| `ExamFlowTest` (`@Tag("db")`, HTTP against `formation_test`) | the exam flow, roles, cross-tenant 404, the key after grading and no PDF for students, a standard-format upload with no model call, practice, re-grade, question locks, concurrent first saves |
 | `DemoExamTest`, `DevSeedTest` (`@Tag("db")`) | the dev seed's content and PDF; seeded once only, seen through the student's and the owner's endpoints |
 | `BackendApplicationTests.contextLoads` (`@Tag("db")`) | the whole context, Flyway and Hibernate's validation against real Postgres + Redis, database `formation_test` (README, Tests) |
 
@@ -167,7 +188,7 @@ End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).
 
 ## 6. Known limits (next tasks)
 
-- Exams: built (EXAM_PLAN.md slices 1 to 5). Open: E-1 to E-6 (deleting a published exam or a student who took one, long exams, figures). A question's topic can't change once a student has started (it goes with the question edits).
+- Exams: built (EXAM_PLAN.md slices 1 to 6). Open: E-1 to E-6 (deleting a published exam or a student who took one, long exams, figures). A question's topic can't change once a student has started (it goes with the question edits).
 - Scanned PDFs are not read (no OCR): the trainer exports the Word file to PDF, or enters the questions by hand.
 - The document viewer uses an iframe (no PDF on Android Chrome); use react-pdf there and on the exam screen.
 - Deleting a member deletes the account; a student who has a submission can't be deleted (409) until

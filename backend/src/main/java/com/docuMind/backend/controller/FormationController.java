@@ -6,13 +6,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.docuMind.backend.model.AccountForms.Formation;
+import com.docuMind.backend.model.AccountForms.Member;
 import com.docuMind.backend.model.AccountForms.NewFormation;
+import com.docuMind.backend.model.AccountForms.Person;
 import com.docuMind.backend.services.FormationService;
 
 import jakarta.validation.Valid;
@@ -41,5 +44,12 @@ public class FormationController {
     @PostMapping
     public ResponseEntity<Formation> create(@Valid @RequestBody NewFormation form) {
         return ResponseEntity.status(HttpStatus.CREATED).body(formationService.create(form));
+    }
+
+    // POST /api/admin/formations/{id}/students {firstName, lastName, email, password}: a student of
+    // that formation (its owner's), DESIGN D-54. 201 the member; 404 unknown formation; 409 e-mail used
+    @PostMapping("/{id}/students")
+    public ResponseEntity<Member> addStudent(@PathVariable String id, @Valid @RequestBody Person student) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(formationService.addStudent(id, student));
     }
 }

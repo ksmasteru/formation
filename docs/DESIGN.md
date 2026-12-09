@@ -2,9 +2,9 @@
 
 Target design of the app. **Read this before building any feature.**
 
-Status (2026-11-22): approved. The strip-down is done ([REFACTOR_PLAN.md](REFACTOR_PLAN.md)): tenants,
-roles, members, login links, course documents and the Q&A exist ([ARCHITECTURE.md](ARCHITECTURE.md)).
-The exam / submission / practice features below are **not implemented yet**: they are the next task.
+Status (2026-11-29): approved and built: tenants, roles, members, login links, course documents,
+the Q&A ([REFACTOR_PLAN.md](REFACTOR_PLAN.md)) and the exams ([EXAM_PLAN.md](EXAM_PLAN.md), slices
+1 to 6), as described in [ARCHITECTURE.md](ARCHITECTURE.md).
 If you change a decision, update this file and its Decisions log in the same commit.
 
 ---
@@ -13,8 +13,10 @@ If you change a decision, update this file and its Decisions log in the same com
 
 A multi-tenant exam-prep platform for Moroccan nursing exam trainings ("formations").
 A trainer runs a formation with about 100 students. They share course documents and multiple-choice
-tests (QCM). The app extracts the questions from the QCM PDF; students answer each question in the
-app (its text and checkboxes), and are graded against the trainer's answer key.
+tests (QCM). The trainer uploads one PDF per test, ideally in the standard format: the questions,
+then a RÉPONSES section. The app reads the questions and the key from it, the trainer checks them;
+students answer each question in the app (its text and checkboxes), never see the PDF, and are graded
+against the key.
 
 One formation = one tenant. The UI is in French; it says "Formation" and "Test".
 The code says `tenant` and `Exam`.
@@ -33,24 +35,36 @@ The code says `tenant` and `Exam`.
 | Action | SUPER_ADMIN | OWNER | ASSISTANT | STUDENT |
 |---|:-:|:-:|:-:|:-:|
 | Create a formation, assign its owner | ✓ | | | |
-| Manage students and assistants (create, login link, reset password, remove) | | ✓ | | |
+| Create a student account, assigned to a formation (so to its trainer) | ✓ | | | |
+| Create assistants; a member's login link, password reset, removal | | ✓ | | |
 | Upload / delete course documents | | ✓ | ✓ | |
-| Read course documents, ask the Q&A | | ✓ | ✓ | ✓ |
+| Read course documents | | ✓ | ✓ | ✓ |
+| Upload / delete courses (PDF, by branch and theme), tag tests with themes | | ✓ | ✓ | |
+| The question bank; generate a test from it | | ✓ | ✓ | |
+| List and download courses (no viewer) | | ✓ | ✓ | ✓ |
+| In-app notifications (own only) | | ✓ | ✓ | ✓ |
+| Write / delete announcements to the formation | | ✓ | ✓ | |
+| Read announcements | | ✓ | ✓ | ✓ |
+| Ask the Q&A (the assistant) | | ✓ | ✓ | (hidden, D-55) |
 | Upload / delete an exam and its correction | | ✓ | ✓ | |
 | Review and edit the extracted questions, re-run the extraction, publish the exam | | ✓ | ✓ | |
 | Enter, publish and edit the answer key (incl. cancelling a question) | | ✓ | ✓ | |
 | See exams | | all | all | PUBLISHED only |
-| See submissions (scores, each student's answers, error rate per question with its text, CSV) | | ✓ | ✓ | own only |
+| See submissions (scores, each student's answers once **sent**, error rate per question with its text, CSV) | | ✓ | ✓ | own only |
+| Students tab: each student's tests, scores and sent copies (D-58) | | ✓ | ✓ | |
 | Dashboard: where students fail (per question, per topic) | | ✓ | ✓ | |
 | See own progress (score per exam, practice history) | | | | ✓ |
 | Take an exam (submission), practice | | | | ✓ |
 | See practice attempts | | | | own only |
-| See the answer key and open the correction document | | ✓ (always) | ✓ (always) | once own submission is GRADED |
+| See the answer key | | ✓ (always) | ✓ (always) | once own submission is GRADED (in the report) |
+| Open an exam's PDFs (the test PDF, a highlighted answer PDF) | | ✓ | ✓ | never (D-51) |
 
 ### 2.1 Accounts and onboarding
 
 - Public sign-up is closed. SUPER_ADMIN creates a formation together with its OWNER account.
-- The OWNER creates the accounts of the formation's students and assistants.
+- The SUPER_ADMIN creates the students' accounts, each one assigned to a formation (so to its
+  owner); the OWNER creates the assistants' accounts (D-54). The OWNER still manages every member of
+  the formation: names, passwords, login links, removal.
 - **Login links** let the OWNER onboard a student without sending a password. The links are sent
   over WhatsApp and get forwarded, so:
   - one link per student (creating a new one revokes the previous one);
@@ -60,27 +74,32 @@ The code says `tenant` and `Exam`.
 
 ## 3. Product rules
 
-1. The trainer (or an assistant) uploads an exam: a title and the **test PDF**, the version without
-   answers (a Word file is exported to PDF; DOCX parsing and OCR come later). The app **extracts the questions** in the
-   background (§4.1): the exam is `EXTRACTING`, then `DRAFT`, or `EXTRACTION_FAILED` with a readable
-   reason. The trainer **reviews** the questions next to the original PDF, edits them if needed, and
-   **publishes** the exam (§4.2). **Students only see `PUBLISHED` exams**; a published exam stays
-   available.
+1. The trainer (or an assistant) uploads an exam: a title and **one file**, a PDF or a Word file
+   (.docx, D-53), ideally in the **standard format** (§4.1.1): the questions, then a `RÉPONSES`
+   section (OCR of scanned PDFs comes later). The app **reads the questions and the answers** in the
+   background (§4.1): by code for the standard format, by the AI for any other layout. The exam is
+   `EXTRACTING`, then `DRAFT`, or `EXTRACTION_FAILED` with a readable reason. The trainer **checks
+   each question with its answer** next to the original PDF, corrects any mistake, ticks "J'ai
+   vérifié" and **publishes** the exam (§4.2). **Students only see `PUBLISHED` exams**; a published
+   exam stays available.
 2. **Submission** = a student's FIRST attempt at an exam. Exactly one per student per exam.
    The student answers **each question as rendered in the app**: its context (a shared case), its
    stem, and one checkbox per option, lettered A, B, C… in order (several options allowed per
-   question). Every change autosaves. "Grade me" stays disabled until the answer key is published.
-   The original PDF stays one tap away ("Voir le sujet original").
-3. Later, the trainer or an assistant uploads the **answer PDF**: the same QCM with the correct options
-   highlighted in yellow. The app reads the highlights and fills a **draft key** (§4.4); the trainer
-   checks it on the same question cards (ticks, unticks, marks a question cancelled) and publishes it.
-   The answer PDF is also the correction document (rule 9). The key can also be entered by hand. A student sees the key
-   **only once it is published AND their own submission is GRADED** (otherwise they could copy the
-   key into their official submission).
-4. "Grade me" on a submission grades it, freezes it (no more edits), shows the **report**: the score,
-   then every question with the student's choices and the correct ones, marked right, wrong, blank or
-   cancelled (a filter shows the mistakes only); it unlocks the correction document for that student.
-   The submission score is the student's official score. The exam then moves to the practice tab.
+   question). Every change autosaves. At the end of the exam, **"Envoyer mes réponses"** (D-57)
+   freezes the submission (`SUBMITTED`) and only then does the trainer see it. Students never get the
+   PDF (D-51): it may hold the answers, and the app shows every question.
+3. The **draft key** comes from the PDF's `RÉPONSES` section. Without one, from an **answer PDF**
+   uploaded apart (the same QCM with the correct options highlighted in yellow, §4.4), or from such
+   highlights in the uploaded PDF itself, or it is ticked by hand (D-50). The trainer checks it on the
+   question cards (ticks, unticks, marks a question cancelled) and publishes it, as a step of its
+   own after the exam, so they choose when students can be graded. A student sees the key **only
+   once it is published AND their own submission is GRADED** (otherwise they could copy the key
+   into their official submission), in their report.
+4. A sent submission is **graded** at once if the key is published, else as soon as the trainer
+   publishes it (D-57); the student then sees the **report**: the score, then every question with the
+   student's choices and the correct ones, marked right, wrong, blank or cancelled (a filter shows the
+   mistakes only). The submission score is the student's official score. The exam then moves to the
+   practice tab. A submission goes `IN_PROGRESS → SUBMITTED → GRADED`.
 5. **PracticeAttempt** = unlimited retakes, available only once the student's submission is GRADED.
    Each attempt starts blank, autosaves, and is graded with "Grade me", which shows the same report.
    The student picks the exam to practise, or taps **"Au hasard"**: the app picks one of their graded
@@ -92,14 +111,16 @@ The code says `tenant` and `Exam`.
    If every question is cancelled (`total = 0`), the UI shows "—" instead of a score.
 7. If the key changes after publication (a fix or a cancellation), every graded submission and practice
    attempt of that exam is re-graded automatically.
-8. The trainer and assistants see submissions only: score per student, "in progress" (started, not
-   graded, no score) or "not attempted"; **each student's answers** next to the key; the error rate
+8. The trainer and assistants see submissions only: score per student, "sent" (waiting for the key),
+   "in progress" (started, not sent: no answers shown) or "not attempted"; **each student's answers**
+   next to the key once the student has sent them (D-57), from a test's results or from the
+   **Students** tab (each student's tests, D-58); the error rate
    per question, computed over GRADED submissions only and **shown with the question's text** and the
    most chosen wrong option; a CSV export. A **dashboard** shows where students fail: per exam
    (participation, average, questions worst first: "60 % des étudiants se sont trompés") and per
    topic across the formation's exams, so the trainer knows which lessons to reinforce.
-9. OWNER and ASSISTANT can always open the correction document. A student can open it only once
-   their submission is graded.
+9. OWNER and ASSISTANT can always open the exam's PDFs. A student never opens them: once graded,
+   their report shows the correct answers (D-51).
 10. Changing an exam:
     - before publishing: everything (questions, QCM file, re-run the extraction);
     - after publishing, until the first submission exists: the questions can still be edited by hand;
@@ -108,8 +129,8 @@ The code says `tenant` and `Exam`.
     - publishing the exam and publishing the key are one-way (no unpublish). The key itself stays
       editable (rule 7).
 11. AI-generated QCMs come later.
-12. **Student tabs:** "Examens" (published exams not graded yet: à faire, en cours, en attente du
-    corrigé, or "Me corriger" once the key is out), "Entraînement" (the exams they were graded on:
+12. **Student tabs:** "Examens" (published exams not graded yet: à faire, en cours (to send), sent
+    and waiting for the key), "Entraînement" (the exams they were graded on:
     pick one or "Au hasard"), "Ma progression" (official score per exam, practice attempts with their
     count, best and last score, and the trend). A published exam is assigned to every student of the
     formation (no per-student assignment).
@@ -191,7 +212,12 @@ sizes are small (a formation: tens of students, tens of exams).
 ### 4.1 Question extraction (async, like ingestion)
 
 1. **Text:** PDFBox reads the QCM PDF directly (never from RAG chunks; QCM files are still never
-   embedded).
+   embedded). Lines repeated at the top or bottom of the pages (headers, footers) and page numbers
+   are dropped, and the text is cut at the `RÉPONSES` heading: what follows is the key's source and
+   never reaches the model.
+   - **Standard format first (D-48):** `QcmFormat` reads the questions by code, with no AI call
+     (§4.1.1). If anything doesn't fit, the steps below read them with the model instead (D-49), and
+     the review's first warning says so and names what didn't fit.
 2. **Scanned PDF:** if the PDF has almost no text, the exam fails with
    "PDF scanné non pris en charge : exportez le fichier Word en PDF". OCR comes later.
 3. **Structure:** the existing Spring AI chat model (`gpt-4o-mini`) turns the text into JSON with a
@@ -210,21 +236,54 @@ sizes are small (a formation: tens of students, tens of exams).
    output is retried once; still invalid → `EXTRACTION_FAILED` with a readable reason (in French).
    Text that cannot be found word for word in the source, and option lines of the source missing from
    the output, are not failures: they are flagged on the review screen. Yellow highlights found on the
-   test PDF's options are flagged too ("ce fichier ressemble à un corrigé").
+   test PDF's options, with no `RÉPONSES` section, fill the draft key (D-50).
+
+#### 4.1.1 The standard format (D-48)
+
+```
+Bloc II — Cardiologie                        optional: a section title ("Partie", "Chapitre"…) is a topic
+Thème : Cardiologie                          optional, for the questions that follow
+1- La fréquence cardiaque normale … :        "1." and "1)" too; the numbers go up
+a) 40 à 50 par minute                        a) to f), in order, 2 to 6; long lines may wrap
+b) 60 à 100 par minute
+Cas clinique (questions 2 et 3) : …          a shared case ("questions 2 à 4" too)
+2- …
+RÉPONSES                                     the heading alone on its line ("Corrigé", "Tableau des
+                                             bonnes réponses" too)
+1 : b
+2 : a, c                                     several correct options
+4 : annulée                                  a cancelled question
+```
+
+Lines before question 1 (title, instructions) are ignored, and so are the headers, footers and page
+numbers repeated at the page edges. No tables or columns in a PDF (their text comes out in an
+unpredictable order); in a Word file the `RÉPONSES` section may be a two-column table (n°, answers),
+since a table row reads as one line, and Word's automatic numbering ("1.", "a)") counts as typed.
+The answers are matched to the questions by their printed number. A letter the question doesn't have,
+an unknown number or a question without its line is a review warning, never a guess; an answers
+section in another layout (the first real sample has a three-column table "Question 01 / Réponse :
+B") gives one warning and an empty key to tick by hand. A long exam has no length limit on this
+path.
 
 ### 4.2 Review and publishing
 
-- OWNER / ASSISTANT review screen: the extracted questions next to the original PDF (react-pdf).
-  They can edit the stem, the context and the options; add or remove an option; add, delete or
-  reorder a question; re-run the extraction (while the exam is not published); then
-  **"Publier le test"**.
-- Publishing needs at least one question, and every question valid (as in §4.1.5). The answer key
-  can be entered before or after publishing.
+- OWNER / ASSISTANT review screen (D-52): one card per question next to the original PDF
+  (react-pdf), with the question's text and options **and its answer** (the correct options ticked),
+  "Annuler la question", its status (answer, no answer, cancelled) and what the reading flagged about
+  it. They can edit the stem, the context and the options; tick the correct ones; add or remove an
+  option; add, delete or reorder a question (its answer moves with it); re-run the extraction
+  (while the exam is not published). One "Enregistrer" saves the questions and the key.
+- **"Publier le test"** stays disabled until "J'ai vérifié chaque question et sa réponse avec le PDF"
+  is ticked; any edit unticks it. Publishing needs at least one question, and every question valid
+  (as in §4.1.5). The key can still be completed after publishing; "Publier le corrigé" needs every
+  question answered or cancelled.
 
 ### 4.4 Key from the answer PDF
 
+Optional since D-50: the `RÉPONSES` section of the standard format is the usual source of the key.
+
 - A separate upload (OWNER / ASSISTANT): the answer PDF, stored as the exam's CORRECTION file (never
-  embedded, never shown to a student before their own GRADED submission).
+  embedded, never shown to a student, D-51).
 - PDFBox only, no AI: the yellow filled shapes of each page are collected, and an option counts as
   highlighted when most of its characters sit on them. Highlights in a question's text are emphasis
   and are ignored.
@@ -237,13 +296,12 @@ sizes are small (a formation: tens of students, tens of exams).
 ### 4.3 Screens (mobile first, 360 px wide)
 
 - **Student exam screen:** one card per question (context, stem, checkboxes A, B…), several answers
-  allowed; a sticky progress bar ("12/30 répondues"); a question navigator; a
-  "Voir le sujet original" link to the PDF.
-- **Key entry:** the same question cards; the trainer ticks the correct options and can mark a
+  allowed; a sticky progress bar ("12/30 répondues"); a question navigator. No PDF (D-51).
+- **Key entry:** on the review cards (§4.2); the trainer ticks the correct options and can mark a
   question cancelled.
 - **Result view (report):** the score, then every question with the student's choices and the
   correct ones highlighted, marked right / wrong / blank / cancelled; "Mes erreurs" shows the wrong
-  and blank ones only. Same view after a practice attempt.
+  and blank ones only. Same view after a practice attempt. It replaces the correction document.
 - **Student tabs** (bottom bar on mobile): Examens, Entraînement (exam list + "Au hasard"), Ma
   progression (a card per exam: official score, practice best / last / count, a small bar trend).
 - **Trainer results:** score per student; a student's answers next to the key; the error rate per
@@ -278,6 +336,9 @@ technicians through a `team` table). The strip-down introduces this pattern, and
   Native queries (the pgvector search) add `AND tenant_id = :tenantId` by hand. An id from another
   tenant answers 404, not 403, so it does not reveal that the row exists.
 - `SUPER_ADMIN` has no tenant and only uses `/api/admin/**`.
+- One global table, on purpose: `platform_question`, the platform's question bank (D-66), the same
+  for every formation and written only by the import at startup. What a formation adds to it (the
+  answers given in its keys) stays in its own `exam_question` / `answer_key` rows.
 - Applied to the new tables:
   - `exam.tenant_id` is the current user's tenant.
   - `answer_key` has no `tenant_id`. It is reached only through an `Exam` already loaded with the
@@ -303,11 +364,11 @@ bytes) → for `COURSE` files only, `@Async IngestionService.ingest` (PDFBox tex
 **Only COURSE files are ingested.** QCM and CORRECTION files are stored (`files` + `file_contents`)
 but never chunked or embedded, so their content can never reach the Q&A. A QCM's text is read directly with PDFBox
 for the question extraction (§4.1), never through the RAG chunks. The document list and the
-Q&A show COURSE files only. QCM and CORRECTION files are reached through their exam, and file download
-checks rule 9 for CORRECTION files.
+Q&A show COURSE files only. QCM and CORRECTION files are reached through their exam, by staff only
+(D-51).
 
-DOCX is not accepted yet (allowed types: pdf, markdown, plain text). DOCX QCM files will be parsed by
-the FastAPI service later.
+A test may be a PDF or a Word file (.docx), read in Java (`DocxText`, D-53); an old binary .doc is
+refused with how to convert it. Course documents stay pdf, markdown or plain text.
 
 ### 5.3 JSONB mapping
 
@@ -385,7 +446,8 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
 - D-9. `qcm_file_id` / `correction_file_id` reference the existing file entity (`FileEntity`, table
   `files`), reusing the upload pipeline.
 - D-10. Every new table follows the tenant-isolation pattern.
-- D-11. AI-generated QCMs come later. The FastAPI service will parse DOCX QCM files later.
+- D-11. AI-generated QCMs come later. The FastAPI service will parse DOCX QCM files later. *(DOCX:
+  replaced by D-53.)*
 - D-12. `answers` is JSONB, mapped with `@JdbcTypeCode(SqlTypes.JSON)` (Hibernate 6.6, no extra library).
 
 ### 2026-11-22 — approved after the audit
@@ -484,3 +546,138 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   extraction from the formation's existing topics, corrected by the trainer (migration V3).
 - D-47. Reports, progress and analytics are computed on read, not stored (§4): re-grades need no
   extra bookkeeping, and the sizes are small. A summary table can come if a formation grows large.
+
+### 2026-11-29 — the standard format (owner's idea and decisions)
+- D-48. **One PDF in a standard format**, read by code with no AI call (§4.1.1): numbered questions
+  (`1-`), options `a)` to `f)`, optional `Thème :` and `Cas clinique (questions …) :` lines, then a
+  `RÉPONSES` section, one line per question (`2 : a, c`, `4 : annulée`). Instant and exact (no
+  rephrasing to check), no length limit, and one file instead of two.
+- D-49. A PDF not in the format is read by the AI as before (§4.1), automatically; the `RÉPONSES`
+  section is cut off first, so D-32 holds (the model never sees the answers). The review's first
+  warning says the AI read it and why the format didn't fit.
+- D-50. The draft key comes from the `RÉPONSES` section; without one, from the highlighted answer PDF
+  uploaded apart (D-40, kept), else from yellow highlights in the uploaded PDF itself, else by hand.
+  It is always a draft: the trainer checks it and publishes it as its own step. **Replaces** D-39's
+  warning that a highlighted test PDF "looks like an answer PDF".
+- D-51. **Students never get a PDF**: not the test PDF (which may hold the answers), not the answer
+  PDF after grading; `GET …/test-pdf` and `…/answer-pdf` are staff-only. A graded student still
+  sees the key, in the report. **Replaces** "Voir le sujet original" (rule 2, D-30, D-39) and the
+  student side of rule 9 and D-15 (the key after one's own grading stays). Taken to cover the answer
+  PDF as well: the owner said "do not give students pdf".
+- D-52. **Checked before publishing:** the review shows each question with its answer on the same
+  card, everything editable; "Publier le test" needs "J'ai vérifié chaque question et sa réponse
+  avec le PDF" ticked (a screen rule; the server checks the questions as before).
+
+### 2026-11-29 — Word files, accounts, the assistant (owner's requests)
+- D-53. **A test can be a Word file (.docx)**, uploaded with its own button ("Importer un Word") next
+  to "Importer un PDF", and read exactly like a PDF (the standard format first, else the AI). Read
+  in Java with the JDK only (`DocxText`: the zip's XML, Word's automatic numbering written out, table
+  rows as lines, no DTD ever read, parts size-capped), not by the FastAPI service (replaces D-11's
+  DOCX part). The review shows the text read from it, with a download of the file, since there is no
+  PDF to show. Highlights in a Word file don't fill the key (PDF only, D-50).
+- D-54. **Students are created by the SUPER_ADMIN**, each one assigned to a formation and so to its
+  owner (`POST /api/admin/formations/{id}/students`). The OWNER creates assistants only (a student
+  role is refused, 403), and still manages every member (names, passwords, login links, removal).
+  Revises D-25 for students.
+- D-55. **The assistant (the Q&A over the course documents) is hidden from students**: no tab, and
+  `POST /api/v1/ask` answers OWNER and ASSISTANT only. Students keep the course documents.
+- D-56. The standard format, after the first real QCM read with it (a 50-question decree QCM): a
+  section title between questions ("Bloc II — …", "Partie 2 : …") is the topic of the questions that
+  follow, instead of being glued to the last option; an answers heading may be "Tableau des bonnes
+  réponses" or "Grille des réponses", and the questions end at the first one after question 1.
+
+### 2026-11-29 — sending the exam, the Students tab (owner's requests)
+- D-57. **"Envoyer mes réponses" at the end of the exam.** The submission goes `IN_PROGRESS →
+  SUBMITTED → GRADED` (`submission.submitted_at`, migration V4). Sending freezes it and makes it
+  visible to the trainer: answers still being written are the student's own (the trainer's copy of
+  them answers 409, the results show "en cours" without them). A sent copy is graded at once if the
+  key is published, else every sent copy is graded when the trainer publishes the key. Replaces "Me
+  corriger" for the official submission (rule 4); practice keeps "Me corriger". The old
+  `…/submission/grade` route still sends and grades at once, once the key is published.
+- D-58. **A Students tab** for OWNER and ASSISTANT (`/etudiants`, `GET /api/v1/students`): each
+  student with the published tests they sent and their average; a student's page lists every test
+  with its status and score, and a sent test opens the student's answers next to the key.
+- D-59. **Two tabs for the trainer's tests**: "Importer des tests" (`/tests`, the former Tests tab:
+  upload, check the questions and the key, publish) and **"Tests"** (`/resultats`): the published
+  tests, searched and filtered by their key's status; a test opens its stats, the students who sent
+  it (each one opens their copy next to the key) and, folded away, those who haven't sent it yet.
+  The old addresses `/tests/:id/resultats…` redirect there.
+
+### 2026-11-30 — notifications, courses, branches and themes (owner's requests)
+- D-60. **In-app notifications** (no e-mail): a bell in the header with the unread count (checked
+  every 30 s while the page is visible), a panel of the latest 50, a click opens the page and marks
+  it read; "Tout marquer comme lu". Written in the same transaction as their event (`notification`,
+  V5): to the **students**, a test published, their copy graded (with the score), a key fix that
+  changed their score, a new course; to the **trainer and assistants**, the copies sent, **one
+  notification per test growing while unread** ("12 copies envoyées"); to the **uploader**, the AI's
+  reading done or failed (the standard format is read at once: nothing to tell). A notification
+  about a test goes with it, a user's with the account. The SUPER_ADMIN has none.
+- D-61. **A "Cours" tab**: the trainer (or an assistant) uploads a PDF with a title, a branch and a
+  theme; every member lists them and **downloads** them. No viewer, never chunked nor embedded
+  (`files.kind = LESSON`, apart from the Q&A's documents). A new course notifies the students.
+- D-62. **Two branches, Commun and Spécialité, each with its themes**, per formation (`theme`, V6):
+  a theme is typed once (when uploading a course, or tagging a test), created in its branch, then
+  suggested; the same name in another case is the same theme. A test is tagged with **any mix of
+  themes of the two branches** (`exam_theme`); the Tests tab filters by branch and theme. These
+  themes classify courses and tests; the per-question topics of the dashboard (D-46) stay separate.
+- D-63. **Announcements to the whole formation** (session dates, reminders): the trainer or an
+  assistant writes a title and a message (`announcement`, V7); every other member, students and
+  staff, gets a notification; everyone reads them all on the Annonces page (`/annonces`, a sidebar
+  tab for staff, reached from the bell by students, whose bottom bar is full). Deleting one takes its
+  notifications with it. No editing: delete and write again.
+
+### 2026-12-03 — when the results go out (owner's request)
+- D-64. **The trainer chooses when the results go out**, and the choice is **required once the key is
+  complete**: when publishing a test whose answers came with it (RÉPONSES, highlights, ticks), or on
+  the test's "Résultats" card as soon as answers uploaded later complete the key. Two choices:
+  **"À une date et une heure"** (`exam.key_release_at`, V8: at that time a job, every minute,
+  publishes the key, grades the copies sent and tells their students; the date can change, or
+  "Publier maintenant", until then) or **"Dès maintenant"** (each copy graded when sent). While a
+  release is set, the key must stay complete and the questions keep their structure, like a published
+  key. Students see "Résultats le …" on their exam. Replaces the "Publier le corrigé" button (the
+  `…/key/publish` route stays, as "now"). Revises rule 3's "publishes it, as a step of its own".
+
+### 2026-12-03 — the question bank (owner's goal: generate random tests)
+- D-65. **Every question in its branch and theme**, the base of a **question bank**. The "Importer
+  des tests" tab is only for bringing tests in: a title, a **branch** and optionally a **theme**,
+  then the file. Each question takes the theme of its own label in the file ("Thème :", "Bloc …",
+  or the AI's topic) in that branch, else the upload's theme (`exam_question.theme_id`,
+  `exam.branch`, `exam.default_theme_id`, V9); the trainer reclassifies a question on its card
+  (until students start the test). The tests themselves, drafts included, are listed in the "Tests"
+  tab. The **bank** (`/tests/banque`) holds every question of the formation's drafts and published
+  tests **once per wording** (case, spaces and apostrophes aside), with its answer when a test's key
+  has it. **"Générer un test"** (`/tests/generer`) draws at random, by default only questions with
+  their answer, either **per theme** (so many of each, each theme's questions together, each branch's
+  total shown) or as a **mix**, with **a number of questions per branch** (in each branch, the themes
+  ticked and how many questions of that branch, drawn from them and mixed; each branch's questions
+  together, Commun first): a new
+  **draft** with its key and a PDF in the standard format, checked and published like any test (D-52,
+  D-64). A test already uploaded is **classified at once** on its page ("Classer les questions": a
+  branch, each question under its label from the file, else a theme), even once students started it,
+  The bank also lists **every unclassified question, one by one** ("À classer"), each classified **by
+  hand**: a branch and a theme (a new name creates it; the label read in the file and the theme last
+  used are offered in one click). A question in several tests is classified in all of them, and only
+  its classification changes, so even once students started its tests.
+
+### 2026-12-03 — the platform's bank (owner's request: a starting point, apart from the trainers')
+- D-66. **Two banks.** Beside each formation's own bank (D-65), the **platform's bank**: questions
+  given by the platform to every formation as a starting point (first file: 1 975 questions of past
+  EAP sessions and of two preparation books, 1 927 once exact repeats are counted once), **by branch**
+  (the file's `"theme"`: `commun` / `specialty`), with their source and, when the file has it, their
+  answer (none yet). It is **global** (`platform_question`, V10: no `tenant_id`, the one exception to
+  §5.1), read-only to the formations, filled at startup from `resources/platform-bank/*.json`
+  (`PlatformBankImport`: a question is added once, by the hash of its wording; a file's answer
+  updates it): adding answers to the file, or a new file, then restarting is how it grows. Formats:
+  `PlatformBankFile`. In **"Générer un test"**, the option **"Utiliser aussi d'autres questions, qui
+  ne viennent pas de vos tests"** adds, under each branch, a row "Banque de la plateforme": a count
+  (per theme) or a tick (mix: part of that branch's pool, drawn and mixed with its ticked themes). "Seulement les questions
+  avec leur réponse" applies to both banks; the row says when the platform's questions have no answer
+  and offers to include them anyway, the trainer then fills their answers in on the draft. A question
+  drawn from the platform **stays linked to it** (`exam_question.platform_question_id`), even when
+  its text is corrected: it never joins the formation's own bank, is not reclassified, and shows
+  "Banque de la plateforme · Commun" on its card (its topic is its branch). **The answer a trainer
+  gives it in a key is remembered for the formation** (the newest test's, else the platform's), so it
+  is counted as answered for that formation only. A platform question already in the formation's
+  own tests (same wording) is not offered. The bank page has two tabs, "Vos questions" and "Banque de
+  la plateforme" (by branch, a search, 50 at a time).
+

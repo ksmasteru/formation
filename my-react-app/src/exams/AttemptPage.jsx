@@ -1,17 +1,18 @@
 // Answering an exam (DESIGN.md rules 2, 4, 5; §4.3): the official submission (/examens/:id) or a
 // practice attempt (/entrainement/:examId/:attemptId). One card per question, every change autosaved,
-// a sticky progress bar, a question navigator, the original PDF one tap away, and "Me corriger"
-// once the key is published. A graded attempt opens its report.
+// a sticky progress bar and a question navigator. At the end of the exam, "Envoyer mes réponses"
+// (D-57): the copy is frozen, the trainer sees it, and it is graded with the key (at once if it is
+// published). A practice attempt ends with "Me corriger". No PDF: students answer in the app (D-51). A graded attempt opens its report.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { CircleCheck, Grid3x3, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CircleCheck, Grid3x3, LoaderCircle, Send, TriangleAlert } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
 import { ErrorBanner, ListSkeleton } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { PdfButton, QuestionCard } from "../components/exam";
-import { useAutosave } from "../lib/exams";
+import { QuestionCard } from "../components/exam";
+import { dateTime, useAutosave } from "../lib/exams";
 import { plural, serverMessage } from "../lib/format";
 
 export default function AttemptPage({ practice = false }) {
@@ -22,6 +23,8 @@ export default function AttemptPage({ practice = false }) {
     const [exam, setExam] = useState(null);
     const [answers, setAnswers] = useState(null);
     const [graded, setGraded] = useState(false);
+    // a submission sent and waiting for the key: shown read-only
+    const [sentAt, setSentAt] = useState(null);
     const [error, setError] = useState(null);
     const [grading, setGrading] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
@@ -42,6 +45,7 @@ export default function AttemptPage({ practice = false }) {
         setExam(e);
         setAnswers(attempt?.answers ?? {});
         setGraded(attempt?.status === "GRADED");
+        setSentAt(attempt?.status === "SUBMITTED" ? attempt.submittedAt : null);
     }).catch((err) => setError(serverMessage(err, err.message || "L'examen n'a pas pu être chargé."))), [examId, attemptId, practice]);
     useEffect(() => { load(); }, [load]);
 
@@ -50,6 +54,7 @@ export default function AttemptPage({ practice = false }) {
     const autosave = useAutosave(save);
 
     const change = (no, letters) => {
+        if (sentAt) return;
         const next = { ...answers };
         if (letters) next[no] = letters; else delete next[no];
         setAnswers(next);
@@ -71,8 +76,24 @@ export default function AttemptPage({ practice = false }) {
         }
     };
 
-    if (graded) return <Navigate to={reportPath} replace />;
     const blank = total - answered;
+    // "Envoyer mes réponses": the last answers saved first; graded at once if the key is out
+    const send = async () => {
+        const gap = blank > 0 ? `\n\n${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : "";
+        if (!window.confirm(`Envoyer vos réponses ? Vous ne pourrez plus les modifier, et votre formateur les verra.${gap}`)) return;
+        setGrading(true);
+        try {
+            await autosave.saveNow();
+            const { data } = await apiClient.post(`/api/v1/exams/${examId}/submission/submit`);
+            if (data.status === "GRADED") navigate(reportPath, { replace: true });
+            else { setSentAt(data.submittedAt); setGrading(false); window.scrollTo({ top: 0 }); }
+        } catch (err) {
+            setError(serverMessage(err, "Vos réponses n'ont pas pu être envoyées. Vérifiez votre connexion et réessayez."));
+            setGrading(false);
+        }
+    };
+
+    if (graded) return <Navigate to={reportPath} replace />;
     return (
         <Layout active={practice ? "practice" : "exams"}>
             {error && <ErrorBanner message={error} onRetry={load} />}
@@ -83,9 +104,15 @@ export default function AttemptPage({ practice = false }) {
                         <p className="text-xs font-medium uppercase tracking-wide text-primary">{practice ? "Entraînement" : "Examen"}</p>
                         <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
                         <p className="mt-1 text-sm text-muted-foreground">
-                            Plusieurs réponses possibles par question. Vos réponses s'enregistrent toutes seules.
+                            Plusieurs réponses possibles par question. Vos réponses s'enregistrent toutes seules{practice ? "." : " ; envoyez-les à la fin."}
                         </p>
-                        <div className="mt-3"><PdfButton path={`/api/v1/exams/${examId}/test-pdf`} title={exam.title} /></div>
+                        {sentAt && (
+                            <p className="mt-3 flex items-start gap-2 rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-sm text-foreground">
+                                <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+                                Copie envoyée le {dateTime(sentAt)}. Votre formateur la voit ; votre note et les bonnes réponses
+                                s'afficheront ici {exam.resultsAt ? `le ${dateTime(exam.resultsAt)}` : "à la publication des résultats"}.
+                            </p>
+                        )}
                     </header>
 
                     {/* sticky progress */}
@@ -93,7 +120,7 @@ export default function AttemptPage({ practice = false }) {
                         <div className="flex items-center justify-between gap-3 text-sm">
                             <span className="font-medium text-foreground">{answered}/{total} {plural(answered, "répondue")}</span>
                             <span className="flex items-center gap-3">
-                                <SaveState state={autosave.state} />
+                                {!sentAt && <SaveState state={autosave.state} />}
                                 <Button variant="ghost" size="sm" onClick={() => setNavOpen(true)}><Grid3x3 aria-hidden="true" />Questions</Button>
                             </span>
                         </div>
@@ -104,20 +131,36 @@ export default function AttemptPage({ practice = false }) {
 
                     <div className="mt-4 space-y-4">
                         {exam.questions.map((q) => (
-                            <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={answers[q.no] ?? ""}
+                            <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={answers[q.no] ?? ""} disabled={Boolean(sentAt)}
                                 onChange={(letters) => change(String(q.no), letters)} />
                         ))}
                     </div>
 
-                    <section className="mt-6 rounded-lg border bg-card p-4">
+                    {/* the end of the exam: send it (the official submission) */}
+                    {!practice && !sentAt && (
+                        <section className="mt-6 rounded-lg border bg-card p-4">
+                            <h2 className="font-semibold text-foreground">Fin de l'examen</h2>
+                            <p className="mt-1 text-sm text-foreground">
+                                {answered}/{total} {plural(answered, "réponse")}
+                                {blank > 0 ? ` · ${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : " · toutes les questions ont une réponse."}
+                            </p>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                Une fois envoyées, vos réponses ne pourront plus changer et votre formateur les verra. Cette note sera votre note officielle.
+                            </p>
+                            <Button className="mt-3 w-full sm:w-auto" onClick={send} disabled={grading}>
+                                {grading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+                                Envoyer mes réponses
+                            </Button>
+                        </section>
+                    )}
+
+                    {practice && <section className="mt-6 rounded-lg border bg-card p-4">
                         {exam.keyPublished ? (
                             <>
                                 <p className="text-sm text-foreground">
                                     {blank > 0 ? `${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : "Toutes les questions ont une réponse."}
                                 </p>
-                                <p className="mt-1 text-sm text-muted-foreground">
-                                    {practice ? "La note s'affiche avec le détail de vos erreurs." : "Après la correction, vos réponses ne pourront plus changer : cette note est votre note officielle."}
-                                </p>
+                                <p className="mt-1 text-sm text-muted-foreground">La note s'affiche avec le détail de vos erreurs.</p>
                                 <Button className="mt-3 w-full sm:w-auto" onClick={grade} disabled={grading}>
                                     {grading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
                                     Me corriger
@@ -129,7 +172,7 @@ export default function AttemptPage({ practice = false }) {
                                 Le corrigé n'est pas encore publié par votre formateur. Vos réponses sont enregistrées : revenez pour « Me corriger » dès qu'il le sera.
                             </p>
                         )}
-                    </section>
+                    </section>}
 
                     <Sheet open={navOpen} onOpenChange={setNavOpen}>
                         <SheetContent side="bottom" className="max-h-[70vh]">

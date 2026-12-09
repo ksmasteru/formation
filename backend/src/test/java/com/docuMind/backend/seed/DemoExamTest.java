@@ -1,21 +1,31 @@
 package com.docuMind.backend.seed;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.util.List;
 
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.text.PDFTextStripper;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.model.ChatModel;
 
 import com.docuMind.backend.model.AnswerKey;
 import com.docuMind.backend.model.ExamQuestion;
+import com.docuMind.backend.repository.AnswerKeyRepository;
+import com.docuMind.backend.repository.ExamQuestionRepository;
+import com.docuMind.backend.repository.ExamRepository;
+import com.docuMind.backend.repository.FileContentRepository;
 import com.docuMind.backend.services.AnswerNormaliser;
+import com.docuMind.backend.services.AnswerPdfKeyReader;
 import com.docuMind.backend.services.GradingService;
+import com.docuMind.backend.services.QcmExtractionService;
+import com.docuMind.backend.services.QcmFormat;
+import com.docuMind.backend.services.QcmText.Extracted;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 // The dev seed's invented exam holds together (docs/EXAM_PLAN.md slice 5): valid questions, a key
 // the app would accept, the student's answers as autosave would store them, the expected grade, and
-// a test PDF that prints the same text. No database.
+// a PDF in the standard format that reads back as the same exam. No database.
 class DemoExamTest {
 
     final List<ExamQuestion> questions = DemoExam.questions("exam");
@@ -54,18 +64,34 @@ class DemoExamTest {
         assertThat(new GradingService().grade(DemoExam.answers(), key)).isEqualTo(new GradingService.Grade(6, 9));
     }
 
+    // the standard format read back by code (QcmFormat): the same questions and the same key, no AI call
     @Test
-    void testPdfPrintsEveryQuestionWordForWord() throws Exception {
-        String text;
-        try (PDDocument doc = PDDocument.load(DemoExam.pdf())) {
-            text = new PDFTextStripper().getText(doc).replaceAll("\\s+", " ");
+    void itsPdfReadsBackAsTheSameExamWithoutTheModel() {
+        ChatModel chat = mock(ChatModel.class);
+        QcmExtractionService reader = new QcmExtractionService(mock(ExamRepository.class), mock(ExamQuestionRepository.class),
+            mock(AnswerKeyRepository.class), mock(FileContentRepository.class), new AnswerPdfKeyReader(), chat,
+            new ObjectMapper(), null, null, null);
+
+        QcmExtractionService.Outcome outcome = reader.extract(DemoExam.pdf(), List.of());
+
+        assertThat(outcome.error()).isNull();
+        assertThat(outcome.reader()).isEqualTo(QcmExtractionService.Reader.FORMAT);
+        assertThat(outcome.warnings()).isEmpty();
+        assertThat(outcome.questions()).hasSize(questions.size());
+        for (int i = 0; i < questions.size(); i++) {
+            ExamQuestion want = questions.get(i);
+            Extracted got = outcome.questions().get(i);
+            assertThat(got.sourceNo()).isEqualTo(want.getSourceNo());
+            assertThat(got.context()).isEqualTo(want.getContext());
+            assertThat(got.stem()).isEqualTo(want.getStem());
+            assertThat(got.options()).isEqualTo(want.getOptions());
+            assertThat(got.topic()).isEqualTo(want.getTopic());
         }
-        for (ExamQuestion q : questions) {
-            assertThat(text).contains(q.getQuestionNo() + ". " + q.getStem());
-            for (int o = 0; o < q.getOptions().size(); o++)
-                assertThat(text).contains((char) ('A' + o) + ") " + q.getOptions().get(o));
-        }
-        assertThat(text).containsOnlyOnce(questions.get(4).getContext());
+        assertThat(outcome.keySource()).isEqualTo(QcmExtractionService.KeySource.ANSWERS_SECTION);
+        assertThat(outcome.keyWarnings()).isEmpty();
+        assertThat(outcome.key()).containsExactlyElementsOf(key.stream()
+            .map(k -> new QcmFormat.KeyDraft(k.getQuestionNo(), k.getCorrectOptions(), k.isCancelled())).toList());
+        verifyNoInteractions(chat);
     }
 
     @Test

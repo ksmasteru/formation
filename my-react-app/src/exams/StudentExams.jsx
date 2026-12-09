@@ -7,14 +7,15 @@ import Layout from "../Layout";
 import { apiClient } from "../apiClient";
 import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Pill } from "../components/exam";
-import { date } from "../lib/exams";
+import { date, dateTime } from "../lib/exams";
 import { plural, serverMessage } from "../lib/format";
 
 const state = (e) => {
     const s = e.mySubmission;
     if (!s) return { tone: "primary", label: "À faire" };
-    if (!e.keyPublished) return { tone: "neutral", label: "En attente du corrigé" };
-    return { tone: "warn", label: "Prêt à corriger" };
+    if (s.status === "SUBMITTED")
+        return { tone: "neutral", label: e.resultsAt ? `Envoyé · résultats le ${dateTime(e.resultsAt)}` : "Envoyé · en attente des résultats" };
+    return { tone: "warn", label: "En cours · à envoyer" };
 };
 
 export default function StudentExams() {

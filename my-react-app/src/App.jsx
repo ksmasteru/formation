@@ -1,5 +1,5 @@
 // App.jsx
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthProvider, useAuth } from "./AuthContext";
 import LoginPage from "./LoginPage";
 import SearchPage from "./SearchPage";
@@ -21,12 +21,28 @@ import StaffExams from "./exams/StaffExams";
 import ExamEditor from "./exams/ExamEditor";
 import ExamResults from "./exams/ExamResults";
 import Dashboard from "./exams/Dashboard";
+import Students from "./exams/Students";
+import StudentPage from "./exams/StudentPage";
+import ReviewTests from "./exams/ReviewTests";
+import QuestionBank from "./exams/QuestionBank";
+import GenerateTest from "./exams/GenerateTest";
+import Courses from "./Courses";
+import Announcements from "./Announcements";
 import { canOpen, homeFor } from "./roleTabs";
 import { pdfjs} from "react-pdf";
 
+// The worker must be the exact pdf.js version react-pdf is built on (else pdf.js refuses it: "API
+// version does not match the Worker version"), so package.json pins pdfjs-dist to react-pdf's own
+// pdfjs-dist version; bump both together. Vite copies the file into the build's assets.
 pdfjs.GlobalWorkerOptions.workerSrc =
-  new URL("pdfjs-dist/build/pdf.worker.min.js", import.meta.url).toString();
-  
+  new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+
+// /tests/:id/resultats(/:studentId), the results' address before the "Tests" tab: same page, new place
+function OldResults() {
+  const { id, studentId } = useParams();
+  return <Navigate to={`/resultats/${id}${studentId ? `/${studentId}` : ""}`} replace />;
+}
+
 function ProtectedRoute({ children }) {
   const { user, isAuthenticated, isLoading } = useAuth();
   const { pathname } = useLocation();
@@ -74,9 +90,21 @@ export default function App() {
           {/* trainer and assistants: tests, results, dashboard */}
           <Route path="/tableau-de-bord" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
           <Route path="/tests" element={<ProtectedRoute><StaffExams /></ProtectedRoute>} />
+          {/* the question bank and a test generated from it (D-65); before /tests/:id */}
+          <Route path="/tests/banque" element={<ProtectedRoute><QuestionBank /></ProtectedRoute>} />
+          <Route path="/tests/generer" element={<ProtectedRoute><GenerateTest /></ProtectedRoute>} />
           <Route path="/tests/:id" element={<ProtectedRoute><ExamEditor /></ProtectedRoute>} />
-          <Route path="/tests/:id/resultats" element={<ProtectedRoute><ExamResults /></ProtectedRoute>} />
-          <Route path="/tests/:id/resultats/:studentId" element={<ProtectedRoute><ReportPage kind="staff" /></ProtectedRoute>} />
+          {/* the "Tests" tab: the tests sent by the students, then each one's copy */}
+          <Route path="/resultats" element={<ProtectedRoute><ReviewTests /></ProtectedRoute>} />
+          <Route path="/resultats/:id" element={<ProtectedRoute><ExamResults /></ProtectedRoute>} />
+          <Route path="/resultats/:id/:studentId" element={<ProtectedRoute><ReportPage kind="staff" /></ProtectedRoute>} />
+          {/* the old addresses of those pages */}
+          <Route path="/tests/:id/resultats" element={<OldResults />} />
+          <Route path="/tests/:id/resultats/:studentId" element={<OldResults />} />
+          <Route path="/cours" element={<ProtectedRoute><Courses /></ProtectedRoute>} />
+          <Route path="/annonces" element={<ProtectedRoute><Announcements /></ProtectedRoute>} />
+          <Route path="/etudiants" element={<ProtectedRoute><Students /></ProtectedRoute>} />
+          <Route path="/etudiants/:id" element={<ProtectedRoute><StudentPage /></ProtectedRoute>} />
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
       </BrowserRouter>

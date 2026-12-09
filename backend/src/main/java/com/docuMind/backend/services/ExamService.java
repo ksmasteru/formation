@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -27,6 +29,11 @@ import com.docuMind.backend.model.ExamForms.ExamDetail;
 import com.docuMind.backend.model.ExamForms.ExamSummary;
 import com.docuMind.backend.model.ExamForms.Question;
 import com.docuMind.backend.model.ExamForms.QuestionInput;
+import com.docuMind.backend.model.ExamForms.SourceText;
+import com.docuMind.backend.model.CourseForms.ThemeInput;
+import com.docuMind.backend.model.CourseForms.ThemeView;
+import com.docuMind.backend.model.Theme;
+import com.docuMind.backend.model.enums.Branch;
 import com.docuMind.backend.model.ExamQuestion;
 import com.docuMind.backend.model.FileEntity;
 import com.docuMind.backend.model.enums.ExamStatus;
@@ -52,11 +59,16 @@ public class ExamService {
     private final AnswerPdfKeyReader keyReader;
     private final ApplicationEventPublisher events;
     private final CurrentUser currentUser;
+    private final NotificationService notificationService;
+    private final ThemeService themeService;
 
     public ExamService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                        AnswerKeyRepository answerKeyRepository, SubmissionRepository submissionRepository,
                        DocumentService documentService, AnswerPdfKeyReader keyReader,
-                       ApplicationEventPublisher events, CurrentUser currentUser) {
+                       ApplicationEventPublisher events, CurrentUser currentUser, NotificationService notificationService,
+                       ThemeService themeService) {
+        this.themeService = themeService;
+        this.notificationService = notificationService;
         this.keyReader = keyReader;
         this.events = events;
         this.examRepository = examRepository;
@@ -69,13 +81,28 @@ public class ExamService {
 
     // ---- staff ----
 
-    // a new exam from its test PDF: EXTRACTING, its questions are read in the background (slice 2)
+    // a new exam from its test file, a PDF or a Word file (D-53): EXTRACTING, its questions are read
+    // in the background (slice 2)
     @Transactional
-    public ExamDetail create(String title, MultipartFile testPdf) throws IOException {
+    public ExamDetail create(String title, MultipartFile testFile) throws IOException {
+        return create(title, testFile, null, null);
+    }
+
+    // with the branch its questions are in, and the theme of those the file doesn't label (D-65)
+    @Transactional
+    public ExamDetail create(String title, MultipartFile testFile, Branch branch, String themeName) throws IOException {
         if (title == null || title.isBlank())
             throw new IllegalArgumentException("Le titre du test est obligatoire.");
-        FileEntity file = storePdf(testPdf, FileKind.QCM);
+        if (themeName != null && !themeName.isBlank() && branch == null)
+            throw new IllegalArgumentException("Choisissez la branche du thème : Commun ou Spécialité.");
+        FileEntity file = storeTestFile(testFile);
         Exam exam = new Exam(currentUser.tenantId(), title.strip(), file.getId(), ExamStatus.EXTRACTING, currentUser.userId());
+        exam.setBranch(branch);
+        if (themeName != null && !themeName.isBlank()) {
+            Theme theme = themeService.findOrCreate(branch, themeName);
+            exam.setDefaultThemeId(theme.getId());
+            exam.setThemeIds(List.of(theme.getId()));
+        }
         startExtraction(exam);
         return detail(examRepository.save(exam), true);
     }
@@ -116,12 +143,14 @@ public class ExamService {
         if (input.isEmpty())
             throw new IllegalArgumentException("Un test a au moins une question.");
         List<ExamQuestion> before = questionRepository.findByExamIdOrderByQuestionNo(examId);
-        if (exam.isKeyPublished() && !sameStructure(before, input))
-            throw new ConflictException("Le corrigé est publié : on peut corriger le texte des questions, "
-                + "pas en ajouter, en supprimer, les déplacer ni changer leur nombre d'options.");
+        if (exam.isResultsSet() && !sameStructure(before, input))
+            throw new ConflictException((exam.isKeyPublished() ? "Le corrigé est publié" : "La publication des résultats est programmée")
+                + " : on peut corriger le texte des questions, pas en ajouter, en supprimer, les déplacer ni changer leur nombre d'options.");
 
         Set<Integer> moved = new HashSet<>();
         Map<Integer, Integer> newNumber = new HashMap<>();   // old number -> new number
+        Map<Integer, String> platformOf = new HashMap<>();    // old number -> its question of the platform's bank (D-66)
+        before.stream().filter(q -> q.getPlatformQuestionId() != null).forEach(q -> platformOf.put(q.getQuestionNo(), q.getPlatformQuestionId()));
         List<ExamQuestion> questions = new ArrayList<>();
         for (int i = 0; i < input.size(); i++) {
             QuestionInput q = input.get(i);
@@ -132,8 +161,14 @@ public class ExamService {
                 newNumber.put(q.from(), no);
             }
             List<String> options = q.options().stream().map(String::strip).toList();
-            questions.add(new ExamQuestion(examId, no, q.sourceNo(), blankToNull(q.context()), q.stem().strip(), options,
-                QcmText.topic(q.topic())));
+            // its theme (D-65): the topic follows it, for the dashboard's per-topic view
+            Theme theme = q.theme() == null ? null : themeService.findOrCreate(q.theme().branch(), q.theme().name());
+            ExamQuestion question = new ExamQuestion(examId, no, q.sourceNo(), blankToNull(q.context()), q.stem().strip(), options,
+                theme != null ? theme.getName() : QcmText.topic(q.topic()));
+            question.setThemeId(theme == null ? null : theme.getId());
+            // still the platform's question, even corrected: it stays out of the formation's bank
+            question.setPlatformQuestionId(q.from() == null ? null : platformOf.get(q.from()));
+            questions.add(question);
         }
         List<AnswerKey> key = answerKeyRepository.findByExamIdOrderByQuestionNo(examId);
 
@@ -152,12 +187,60 @@ public class ExamService {
             movedKey.add(new AnswerKey(examId, no, letters, row.isCancelled()));
         }
         answerKeyRepository.saveAll(movedKey);
+        addQuestionThemes(exam, questions);
         if (exam.getStatus() == ExamStatus.EXTRACTION_FAILED) {   // entered by hand after a failed reading
             exam.setStatus(ExamStatus.DRAFT);
             exam.setExtractionError(null);
             exam = examRepository.save(exam);
         }
         return detail(exam, true, questions);
+    }
+
+    // The branches and themes the test is about (D-62), any mix, replaced as a whole; a new theme name
+    // is created in its branch. Metadata: allowed at any time, even once students have sent copies
+    @Transactional
+    public ExamDetail setThemes(String examId, List<ThemeInput> themes) {
+        Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
+            .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
+        exam.setThemeIds(themeService.findOrCreateAll(themes));
+        return detail(examRepository.save(exam), true);
+    }
+
+    // A whole test classified at once (D-65), even once students have started it (only the classification
+    // changes): its questions in this branch, each under its own label from the file (its topic), else
+    // this theme; overwrite: the questions already classified too. Answers how many were classified
+    @Transactional
+    public ExamDetail classify(String examId, Branch branch, String themeName, boolean overwrite) {
+        Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
+            .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
+        if (exam.getStatus() == ExamStatus.EXTRACTING)
+            throw new ConflictException("Lecture du sujet en cours : attendez la fin pour classer les questions.");
+        Theme fallback = themeName == null || themeName.isBlank() ? null : themeService.findOrCreate(branch, themeName);
+        List<ExamQuestion> questions = questionRepository.findByExamIdOrderByQuestionNo(examId);
+        for (ExamQuestion q : questions) {
+            if (q.getThemeId() != null && !overwrite || q.getPlatformQuestionId() != null)
+                continue;   // a question of the platform's bank is classified by its branch only (D-66)
+            Theme theme = q.getTopic() != null && !q.getTopic().isBlank() ? themeService.findOrCreate(branch, q.getTopic()) : fallback;
+            if (theme != null)
+                q.setThemeId(theme.getId());
+        }
+        questionRepository.saveAll(questions);
+        exam.setBranch(branch);
+        if (fallback != null)
+            exam.setDefaultThemeId(fallback.getId());
+        examRepository.save(exam);
+        addQuestionThemes(exam, questions);
+        return detail(exam, true, questions);
+    }
+
+    // the questions' themes join the test's own (never removed here: the trainer may untag one)
+    void addQuestionThemes(Exam exam, List<ExamQuestion> questions) {
+        Set<String> ids = new java.util.LinkedHashSet<>(exam.getThemeIds());
+        questions.stream().map(ExamQuestion::getThemeId).filter(java.util.Objects::nonNull).forEach(ids::add);
+        if (!ids.equals(exam.getThemeIds())) {
+            exam.setThemeIds(ids);
+            examRepository.save(exam);
+        }
     }
 
     // DRAFT → PUBLISHED: students see it from now on (one-way)
@@ -173,7 +256,9 @@ public class ExamService {
             throw new ConflictException("Le test n'a aucune question.");
         exam.setStatus(ExamStatus.PUBLISHED);
         exam.setPublishedAt(Instant.now());
-        return detail(examRepository.save(exam), true);
+        exam = examRepository.save(exam);
+        notificationService.examPublished(exam, questionRepository.findByExamIdOrderByQuestionNo(examId).size());
+        return detail(exam, true);
     }
 
     // an exam not published yet, with its questions, key and files (deleting a published one is
@@ -193,15 +278,15 @@ public class ExamService {
             documentService.deleteExamFile(exam.getCorrectionFileId());
     }
 
-    // another test PDF, before publishing only (slice 2 reads its questions again)
+    // another test file (PDF or Word), before publishing only (slice 2 reads its questions again)
     @Transactional
-    public ExamDetail replaceTestPdf(String examId, MultipartFile testPdf) throws IOException {
+    public ExamDetail replaceTestPdf(String examId, MultipartFile testFile) throws IOException {
         Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         if (exam.isPublished())
             throw new ConflictException("Le test est publié : son PDF ne peut plus changer.");
         String old = exam.getQcmFileId();
-        exam.setQcmFileId(storePdf(testPdf, FileKind.QCM).getId());
+        exam.setQcmFileId(storeTestFile(testFile).getId());
         startExtraction(exam);
         exam = examRepository.saveAndFlush(exam);
         documentService.deleteExamFile(old);
@@ -257,11 +342,11 @@ public class ExamService {
         String tenantId = currentUser.tenantId();
         if (isStaff())
             return examRepository.findByTenantIdOrderByCreatedAtDesc(tenantId).stream()
-                .map(e -> summary(e, null)).toList();
+                .map(e -> summary(e, null, themeService.views(e.getThemeIds()))).toList();
         String studentId = currentUser.userId();
         return examRepository.findByTenantIdAndStatusOrderByPublishedAtDesc(tenantId, ExamStatus.PUBLISHED).stream()
             .map(e -> summary(e, submissionRepository.findByExamIdAndStudentId(e.getId(), studentId)
-                .map(AttemptView::of).orElse(null)))
+                .map(AttemptView::of).orElse(null), themeService.views(e.getThemeIds())))
             .toList();
     }
 
@@ -270,21 +355,34 @@ public class ExamService {
         return detail(visibleExam(examId), isStaff());
     }
 
-    // the test PDF: staff always, a student once the exam is published
+    // The test PDF and the answer PDF: staff only, the controller's role check (DESIGN D-51). Students
+    // answer in the app; once graded, their report shows the key. The test PDF may hold the answers.
     @Transactional(readOnly = true)
     public DocumentService.StoredFile testPdf(String examId) {
-        return documentService.readForExam(visibleExam(examId).getQcmFileId());
+        return documentService.readForExam(staffExam(examId).getQcmFileId());
     }
 
-    // the answer PDF (rule 9): staff always; a student only once their own submission is GRADED
+    // the text the questions were read from (a Word file has no PDF to show next to the review)
+    @Transactional(readOnly = true)
+    public SourceText testText(String examId) {
+        DocumentService.StoredFile stored = documentService.readForExam(staffExam(examId).getQcmFileId());
+        boolean word = DocxText.isDocx(stored.data());
+        try {
+            if (word)
+                return new SourceText(stored.file().getName(), "WORD", DocxText.text(stored.data()));
+            try (PDDocument doc = PDDocument.load(stored.data())) {
+                return new SourceText(stored.file().getName(), "PDF", new PDFTextStripper().getText(doc));
+            }
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Le fichier du test n'a pas pu être lu.");
+        }
+    }
+
     @Transactional(readOnly = true)
     public DocumentService.StoredFile answerPdf(String examId) {
-        Exam exam = visibleExam(examId);
+        Exam exam = staffExam(examId);
         if (exam.getCorrectionFileId() == null)
             throw new NotFoundException("Le corrigé n'a pas encore été déposé.");
-        if (!isStaff() && submissionRepository.findByExamIdAndStudentId(examId, currentUser.userId())
-                .filter(s -> s.isGraded()).isEmpty())
-            throw new AccessDeniedException("Le corrigé sera visible après votre correction.");
         return documentService.readForExam(exam.getCorrectionFileId());
     }
 
@@ -299,9 +397,32 @@ public class ExamService {
         return exam;
     }
 
+    // the controller lets staff only in; checked again so a new route can't hand a student the PDFs
+    private Exam staffExam(String examId) {
+        if (!isStaff())
+            throw new AccessDeniedException("Le PDF du test est réservé au formateur.");
+        return visibleExam(examId);
+    }
+
     boolean isStaff() {
         UserRole role = currentUser.role();
         return role == UserRole.OWNER || role == UserRole.ASSISTANT;
+    }
+
+    // The test file, recognised by its bytes (browsers send Word files under various types): a PDF,
+    // or a Word file (.docx). An old .doc, an image or anything else is refused with what to do.
+    private FileEntity storeTestFile(MultipartFile file) throws IOException {
+        if (file == null || file.isEmpty())
+            throw new IllegalArgumentException("Le fichier est vide.");
+        byte[] bytes = file.getBytes();
+        String name = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank() ? "test"
+            : file.getOriginalFilename().strip();
+        if (bytes.length > 4 && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F')
+            return documentService.storeFile(bytes, name, MediaType.APPLICATION_PDF_VALUE, FileKind.QCM);
+        if (DocxText.isDocx(bytes))
+            return documentService.storeFile(bytes, name, DocxText.CONTENT_TYPE, FileKind.QCM);
+        throw new IllegalArgumentException("Le fichier doit être un PDF ou un fichier Word (.docx). "
+            + "Un ancien fichier .doc s'enregistre en .docx depuis Word (Fichier › Enregistrer sous).");
     }
 
     private FileEntity storePdf(MultipartFile file, FileKind kind) throws IOException {
@@ -319,14 +440,20 @@ public class ExamService {
 
     private ExamDetail detail(Exam exam, boolean staff, List<ExamQuestion> questions) {
         boolean locked = staff && submissionRepository.existsByExamId(exam.getId());
+        Map<String, ThemeView> themes = new HashMap<>();
+        themeService.views(questions.stream().map(ExamQuestion::getThemeId).filter(java.util.Objects::nonNull)
+            .collect(java.util.stream.Collectors.toSet())).forEach(t -> themes.put(t.id(), t));
+        String testFile = !staff ? null
+            : DocxText.CONTENT_TYPE.equals(documentService.contentType(exam.getQcmFileId())) ? "WORD" : "PDF";
         return new ExamDetail(exam.getId(), exam.getTitle(), exam.getStatus(), staff ? exam.getExtractionError() : null,
             exam.getPublishedAt(), exam.isKeyPublished(), exam.getCorrectionFileId() != null, locked,
-            staff ? exam.getExtractionWarnings() : List.of(), questions.stream().map(Question::of).toList());
+            staff ? exam.getExtractionWarnings() : List.of(), questions.stream().map(q -> Question.of(q, themes, staff)).toList(), testFile,
+            themeService.views(exam.getThemeIds()), exam.getKeyReleaseAt());
     }
 
-    private static ExamSummary summary(Exam e, AttemptView mine) {
+    private static ExamSummary summary(Exam e, AttemptView mine, List<ThemeView> themes) {
         return new ExamSummary(e.getId(), e.getTitle(), e.getStatus(), e.getQuestionCount(), e.getCreatedAt(),
-            e.getPublishedAt(), e.isKeyPublished(), e.getExtractionError(), mine);
+            e.getPublishedAt(), e.isKeyPublished(), e.getExtractionError(), mine, themes, e.getKeyReleaseAt());
     }
 
     // same questions in the same order with the same number of options: only their text changes

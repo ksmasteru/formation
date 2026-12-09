@@ -2,8 +2,12 @@ package com.docuMind.backend.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +19,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -48,6 +55,8 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import com.docuMind.backend.model.Tenant;
+import com.docuMind.backend.services.PlatformBankImport;
+import com.docuMind.backend.services.ResultsReleaseJob;
 import com.docuMind.backend.services.QcmText;
 import com.docuMind.backend.support.TestPdfs;
 import com.docuMind.backend.model.User;
@@ -56,6 +65,9 @@ import com.docuMind.backend.repository.ExamRepository;
 import com.docuMind.backend.repository.TenantRepository;
 import com.docuMind.backend.repository.UserRepository;
 import com.docuMind.backend.security.JwtService;
+import com.docuMind.backend.seed.DemoExam;
+import com.docuMind.backend.services.DocxText;
+import com.docuMind.backend.support.TestDocx;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -75,6 +87,8 @@ class ExamFlowTest {
     @Autowired UserRepository userRepository;
     @Autowired ExamRepository examRepository;
     @Autowired JdbcTemplate jdbc;
+    @Autowired ResultsReleaseJob releaseJob;
+    @Autowired PlatformBankImport platformImport;
     @Autowired ObjectMapper json;
     @MockitoBean ChatModel chatModel;   // never a real OpenAI call from the tests
 
@@ -108,7 +122,10 @@ class ExamFlowTest {
         for (String t : new String[] { tenantA, tenantB }) {
             jdbc.update("delete from practice_attempt where tenant_id = ?", t);
             jdbc.update("delete from submission where tenant_id = ?", t);
-            jdbc.update("delete from exam where tenant_id = ?", t);   // its questions and key cascade
+            jdbc.update("delete from exam where tenant_id = ?", t);   // its questions, key and themes cascade
+            jdbc.update("delete from course where tenant_id = ?", t);
+            jdbc.update("delete from theme where tenant_id = ?", t);
+            jdbc.update("delete from announcement where tenant_id = ?", t);   // its notifications cascade
             jdbc.update("delete from file_contents where id in (select id from files where tenant_id = ?)", t);
             jdbc.update("delete from files where tenant_id = ?", t);
             jdbc.update("delete from users where tenant_id = ?", t);
@@ -185,7 +202,7 @@ class ExamFlowTest {
 
         as(studentA1, get("/api/v1/exams")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         as(studentA1, get("/api/v1/exams/" + exam)).andExpect(status().isNotFound());
-        as(studentA1, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isNotFound());
+        as(studentA1, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isForbidden());   // never (D-51)
         as(studentA1, get("/api/v1/exams/" + exam + "/key")).andExpect(status().isNotFound());
         answers(studentA1, "/api/v1/exams/" + exam + "/submission/answers", "{\"1\": \"A\"}").andExpect(status().isNotFound());
         as(studentA1, post("/api/v1/exams/" + exam + "/practice")).andExpect(status().isNotFound());
@@ -195,7 +212,9 @@ class ExamFlowTest {
         as(studentA1, get("/api/v1/exams/" + exam)).andExpect(status().isOk())
             .andExpect(jsonPath("$.locked").value(false))
             .andExpect(jsonPath("$.extractionError").value(nullValue()));
-        as(studentA1, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isOk())
+        // students answer in the app: the PDF, which may hold the RÉPONSES section, stays with staff
+        as(studentA1, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isForbidden());
+        as(assistantA, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isOk())
             .andExpect(content().contentType(MediaType.APPLICATION_PDF));
     }
 
@@ -256,7 +275,7 @@ class ExamFlowTest {
     }
 
     @Test
-    void theKeyAndTheAnswerPdfOpenOnlyAfterTheStudentsOwnGrading() throws Exception {
+    void theKeyOpensOnlyAfterTheStudentsOwnGradingAndTheAnswerPdfNever() throws Exception {
         String exam = publishedExamWithPublishedKey();
         as(ownerA, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isNotFound());   // not uploaded yet
         as(ownerA, multipart(HttpMethod.PUT, "/api/v1/exams/" + exam + "/answer-pdf").file(pdf("Corrigé.pdf")))
@@ -268,9 +287,9 @@ class ExamFlowTest {
         as(studentA1, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isForbidden());   // not graded yet
 
         as(studentA1, post("/api/v1/exams/" + exam + "/submission/grade")).andExpect(status().isOk());
-        as(studentA1, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isOk())
-            .andExpect(content().contentType(MediaType.APPLICATION_PDF));
         as(studentA1, get("/api/v1/exams/" + exam + "/key")).andExpect(status().isOk());
+        // graded, the student has the key in the report, never the PDF (D-51)
+        as(studentA1, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isForbidden());
 
         // the other student hasn't been graded
         as(studentA2, get("/api/v1/exams/" + exam + "/answer-pdf")).andExpect(status().isForbidden());
@@ -614,7 +633,9 @@ class ExamFlowTest {
             .andExpect(jsonPath("$.questions.length()").value(5))
             .andExpect(jsonPath("$.questions[3].options[0]").value("une hypoxémie"))
             .andExpect(jsonPath("$.questions[0].topic").value("Hydratation"))
-            .andExpect(jsonPath("$.warnings[0]").value("Ligne de réponse retirée du sujet : « Réponse : b »."));
+            .andExpect(jsonPath("$.warnings[0]").value(startsWith("Ce PDF ne suit pas le format standard")))
+            .andExpect(jsonPath("$.warnings[1]").value("Ligne de réponse retirée du sujet : « Réponse : b »."))
+            .andExpect(jsonPath("$.warnings[-1]").value(startsWith("Ce PDF n'a pas de section RÉPONSES")));
 
         // the answer PDF: Q1 A and D, Q2 b, Q5 B highlighted; Q3 and Q4 not
         Set<Integer> highlighted = Set.of(lines.indexOf("A) Soif intense"), lines.indexOf("D) Sécheresse des muqueuses"),
@@ -638,6 +659,550 @@ class ExamFlowTest {
         as(ownerA, post("/api/v1/exams/" + exam + "/publish")).andExpect(status().isOk());
         as(ownerA, post("/api/v1/exams/" + exam + "/extraction")).andExpect(status().isConflict());
         as(studentA1, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.warnings.length()").value(0));
+    }
+
+    // the dev seed's sample of the standard format (D-48), uploaded like a trainer would: questions and
+    // draft key read by code, never the model; nothing published until the trainer does it
+    @Test
+    void aPdfInTheStandardFormatIsReadWithItsKeyAndNoModel() throws Exception {
+        String exam = id(as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "Format standard.pdf",
+            "application/pdf", DemoExam.pdf())).param("title", "Format standard"))
+            .andExpect(status().isCreated()));
+        waitForReading(exam);
+
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.questions.length()").value(10))
+            .andExpect(jsonPath("$.questions[4].context").value(startsWith("Cas clinique (questions 5 et 6)")))
+            .andExpect(jsonPath("$.questions[0].topic").value("Hygiène"))
+            .andExpect(jsonPath("$.warnings.length()").value(0));
+        as(ownerA, get("/api/v1/exams/" + exam + "/key")).andExpect(jsonPath("$.published").value(false))
+            .andExpect(jsonPath("$.rows.length()").value(10))
+            .andExpect(jsonPath("$.rows[0].correctOptions").value("BC"))
+            .andExpect(jsonPath("$.rows[6].cancelled").value(true));
+        verify(chatModel, never()).call(any(Prompt.class));
+    }
+
+    // a Word file (D-53), uploaded like a trainer would: the same reading as a PDF, no model; staff get
+    // the text it was read from and the file itself (downloaded, not shown)
+    // "Envoyer mes réponses" (D-57): the trainer sees a copy only once the student sends it; a sent copy is
+    // frozen and graded when the key is published; the Students tab (D-58) counts what each one sent
+    @Test
+    void theTrainerSeesACopyOnlyOnceSentAndTheKeyGradesTheSentOnes() throws Exception {
+        String exam = publishedExam();
+        String mine = "/api/v1/exams/" + exam + "/submission";
+        answers(studentA1, mine + "/answers", "{\"1\": \"A\", \"2\": \"AB\"}").andExpect(status().isOk());
+
+        // still being written: the trainer sees "en cours", not the answers
+        as(ownerA, get("/api/v1/exams/" + exam + "/results")).andExpect(jsonPath("$.inProgress").value(1))
+            .andExpect(jsonPath("$.submitted").value(0));
+        as(ownerA, get("/api/v1/exams/" + exam + "/results/" + studentA1.id())).andExpect(status().isConflict());
+
+        // sent before the key: frozen, visible to the trainer, not graded yet
+        as(studentA1, post(mine + "/submit")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("SUBMITTED")).andExpect(jsonPath("$.submittedAt").isNotEmpty())
+            .andExpect(jsonPath("$.score").value(nullValue()));
+        answers(studentA1, mine + "/answers", "{\"1\": \"B\"}").andExpect(status().isConflict());
+        as(studentA1, post(mine + "/submit")).andExpect(jsonPath("$.status").value("SUBMITTED"));   // again: nothing changes
+        as(studentA1, get(mine + "/report")).andExpect(status().isConflict());
+        as(ownerA, get("/api/v1/exams/" + exam + "/results")).andExpect(jsonPath("$.submitted").value(1))
+            .andExpect(jsonPath("$.inProgress").value(0)).andExpect(jsonPath("$.rows[0].status").value("SUBMITTED"));
+        as(ownerA, get("/api/v1/exams/" + exam + "/results/" + studentA1.id())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.rows[1].given").value("AB")).andExpect(jsonPath("$.rows[1].outcome").value(nullValue()))
+            .andExpect(jsonPath("$.attempt.status").value("SUBMITTED"));
+
+        // the key is published: the sent copy is graded with it
+        key(ownerA, exam, "{\"questionNo\": 1, \"correctOptions\": \"A\"}, {\"questionNo\": 2, \"correctOptions\": \"AB\"},"
+            + " {\"questionNo\": 3, \"correctOptions\": \"C\"}").andExpect(status().isOk());
+        as(ownerA, post("/api/v1/exams/" + exam + "/key/publish")).andExpect(status().isOk());
+        as(studentA1, get(mine)).andExpect(jsonPath("$.status").value("GRADED"))
+            .andExpect(jsonPath("$.score").value(2)).andExpect(jsonPath("$.total").value(3));
+        as(studentA1, get(mine + "/report")).andExpect(status().isOk());
+
+        // after the key, sending grades at once
+        answers(studentA2, mine + "/answers", "{\"3\": \"C\"}").andExpect(status().isOk());
+        as(studentA2, post(mine + "/submit")).andExpect(jsonPath("$.status").value("GRADED")).andExpect(jsonPath("$.score").value(1));
+
+        // the Students tab, and one student across the exams
+        as(ownerA, get("/api/v1/students")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[?(@.studentId == '" + studentA1.id() + "')].submitted").value(contains(1)))
+            .andExpect(jsonPath("$[?(@.studentId == '" + studentA1.id() + "')].averagePercent").value(contains(66.7)))
+            .andExpect(jsonPath("$[0].published").value(1));
+        as(assistantA, get("/api/v1/students/" + studentA2.id() + "/results")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.submitted").value(1)).andExpect(jsonPath("$.exams[0].status").value("GRADED"))
+            .andExpect(jsonPath("$.exams[0].submittedAt").isNotEmpty());
+        as(studentA1, get("/api/v1/students")).andExpect(status().isForbidden());
+        as(ownerB, get("/api/v1/students")).andExpect(jsonPath("$.length()").value(1));   // formation B's own
+    }
+
+    // in-app notifications (D-60): the students hear of a published test, the staff of the copies sent
+    // (one notification per test, growing), each student of their grade and of a key fix that changed
+    // it; everyone reads and marks their own only
+    @Test
+    void notificationsFollowTheExam() throws Exception {
+        String exam = publishedExam();
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(1))
+            .andExpect(jsonPath("$.items[0].type").value("EXAM_PUBLISHED"))
+            .andExpect(jsonPath("$.items[0].link").value("/examens/" + exam));
+        as(studentB, get("/api/v1/notifications/unread")).andExpect(jsonPath("$.unread").value(0));
+        as(ownerA, get("/api/v1/notifications/unread")).andExpect(jsonPath("$.unread").value(0));
+
+        String mine = "/api/v1/exams/" + exam + "/submission";
+        answers(studentA1, mine + "/answers", "{\"1\": \"A\", \"2\": \"AB\", \"3\": \"C\"}").andExpect(status().isOk());
+        as(studentA1, post(mine + "/submit")).andExpect(status().isOk());
+        as(studentA1, post(mine + "/submit")).andExpect(status().isOk());   // again: no second notification
+        answers(studentA2, mine + "/answers", "{\"1\": \"B\"}").andExpect(status().isOk());
+        as(studentA2, post(mine + "/submit")).andExpect(status().isOk());
+        for (Member staff : List.of(ownerA, assistantA))
+            as(staff, get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("COPIES_SENT"))
+                .andExpect(jsonPath("$.items[0].count").value(2))
+                .andExpect(jsonPath("$.items[0].title").value("2 copies envoyées"))
+                .andExpect(jsonPath("$.items[0].link").value("/resultats/" + exam));
+
+        key(ownerA, exam, "{\"questionNo\": 1, \"correctOptions\": \"A\"}, {\"questionNo\": 2, \"correctOptions\": \"AB\"},"
+            + " {\"questionNo\": 3, \"correctOptions\": \"C\"}").andExpect(status().isOk());
+        as(ownerA, post("/api/v1/exams/" + exam + "/key/publish")).andExpect(status().isOk());
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(2))
+            .andExpect(jsonPath("$.items[0].type").value("COPY_GRADED"))
+            .andExpect(jsonPath("$.items[0].body").value("Votre note : 3/3 (100 %)."))
+            .andExpect(jsonPath("$.items[0].link").value("/examens/" + exam + "/rapport"));
+
+        // a key fix (question 3 cancelled) changes both official scores
+        key(ownerA, exam, "{\"questionNo\": 1, \"correctOptions\": \"A\"}, {\"questionNo\": 2, \"correctOptions\": \"AB\"},"
+            + " {\"questionNo\": 3, \"correctOptions\": \"C\", \"cancelled\": true}").andExpect(status().isOk());
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].type").value("SCORE_CHANGED"))
+            .andExpect(jsonPath("$.items[0].body").value("Le corrigé a été modifié : votre note passe de 3/3 (100 %) à 2/2 (100 %)."));
+        as(studentA2, get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].type").value("SCORE_CHANGED"));
+
+        // each one's own
+        String id = body(as(studentA1, get("/api/v1/notifications"))).get("items").get(0).get("id").asText();
+        as(studentA2, post("/api/v1/notifications/" + id + "/read")).andExpect(status().isNotFound());
+        as(ownerB, post("/api/v1/notifications/" + id + "/read")).andExpect(status().isNotFound());
+        as(studentA1, post("/api/v1/notifications/" + id + "/read")).andExpect(status().isNoContent());
+        as(studentA1, get("/api/v1/notifications/unread")).andExpect(jsonPath("$.unread").value(2));
+        as(studentA1, post("/api/v1/notifications/read-all")).andExpect(status().isNoContent());
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(0))
+            .andExpect(jsonPath("$.items.length()").value(3)).andExpect(jsonPath("$.items[0].read").value(true));
+    }
+
+    // the "Cours" tab (D-61) and the themes (D-62): a PDF under a branch's theme, never chunked; every
+    // member lists and downloads it, the students hear of it; a theme is suggested again whatever the
+    // case; a test takes any mix of the two branches' themes
+    @Test
+    void coursesUnderThemesAndTestsTaggedWithThem() throws Exception {
+        MockMultipartFile avk = new MockMultipartFile("file", "AVK.pdf", "application/pdf",
+            TestPdfs.pdf(List.of("Cours de pharmacologie : les antivitamines K.")));
+        String course = id(as(ownerA, multipart("/api/v1/courses").file(avk)
+                .param("title", "Les AVK").param("branch", "SPECIALITE").param("theme", "  pharmacologie "))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.theme.name").value("Pharmacologie")).andExpect(jsonPath("$.theme.branch").value("SPECIALITE"))
+            .andExpect(jsonPath("$.fileName").value("AVK.pdf")));
+        as(assistantA, multipart("/api/v1/courses").file(new MockMultipartFile("file", "Héparine.pdf", "application/pdf",
+                TestPdfs.pdf(List.of("Les héparines.")))).param("title", "Les héparines").param("branch", "SPECIALITE")
+                .param("theme", "PHARMACOLOGIE")).andExpect(status().isCreated());
+        as(ownerA, get("/api/v1/themes")).andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].courses").value(2));
+
+        // never chunked, never in the Q&A's documents
+        assertThat(count("select count(*) from document_chunks where file_id in (select id from files where tenant_id = ?)", tenantA)).isZero();
+        as(studentA1, get("/api/v1/files")).andExpect(jsonPath("$.filesCount").value(0));
+
+        // every member lists and downloads; the students are told
+        as(studentA1, get("/api/v1/courses")).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[1].title").value("Les AVK"));
+        as(studentA1, get("/api/v1/courses/" + course + "/file")).andExpect(status().isOk())
+            .andExpect(content().contentType(MediaType.APPLICATION_PDF))
+            .andExpect(result -> assertThat(result.getResponse().getHeader("Content-Disposition")).startsWith("attachment"));
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].type").value("COURSE_ADDED"))
+            .andExpect(jsonPath("$.items[0].body").value("Spécialité · Pharmacologie. À télécharger dans l'onglet Cours."));
+
+        // staff only upload and delete; another formation sees nothing
+        as(studentA1, multipart("/api/v1/courses").file(avk).param("title", "X").param("branch", "COMMUN").param("theme", "Y"))
+            .andExpect(status().isForbidden());
+        as(studentA1, delete("/api/v1/courses/" + course)).andExpect(status().isForbidden());
+        as(studentA1, get("/api/v1/themes")).andExpect(status().isForbidden());
+        as(studentB, get("/api/v1/courses")).andExpect(jsonPath("$.length()").value(0));
+        as(studentB, get("/api/v1/courses/" + course + "/file")).andExpect(status().isNotFound());
+        as(ownerB, delete("/api/v1/courses/" + course)).andExpect(status().isNotFound());
+        as(ownerA, multipart("/api/v1/courses").file(new MockMultipartFile("file", "notes.txt", "text/plain", "notes".getBytes()))
+            .param("title", "Notes").param("branch", "COMMUN").param("theme", "Législation")).andExpect(status().isBadRequest());
+
+        // a test about a mix of the two branches
+        String exam = draftWithQuestions();
+        as(ownerA, put("/api/v1/exams/" + exam + "/themes").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"themes\": [{\"branch\": \"SPECIALITE\", \"name\": \"pharmacologie\"}, {\"branch\": \"COMMUN\", \"name\": \"Législation\"}]}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.themes.length()").value(2))
+            .andExpect(jsonPath("$.themes[0].branch").value("COMMUN")).andExpect(jsonPath("$.themes[1].name").value("Pharmacologie"));
+        as(ownerA, get("/api/v1/themes")).andExpect(jsonPath("$.length()").value(2));
+        as(ownerA, get("/api/v1/exams")).andExpect(jsonPath("$[0].themes.length()").value(2));
+        as(studentA1, put("/api/v1/exams/" + exam + "/themes").contentType(MediaType.APPLICATION_JSON).content("{\"themes\": []}"))
+            .andExpect(status().isForbidden());
+
+        // a course deleted takes its PDF
+        as(ownerA, delete("/api/v1/courses/" + course)).andExpect(status().isNoContent());
+        assertThat(count("select count(*) from files where tenant_id = ? and kind = 'LESSON'", tenantA)).isEqualTo(1);
+    }
+
+    // announcements (D-63): written by staff, told to every other member of the formation, read by all on
+    // the Annonces page; deleting one takes its notifications
+    @Test
+    void anAnnouncementReachesTheWholeFormation() throws Exception {
+        String body = "{\"title\": \"Séance de révision\", \"body\": \"Samedi 9h, salle 3.\\nApportez vos copies.\"}";
+        String id = id(as(ownerA, post("/api/v1/announcements").contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.author").value("Test OWNER")));
+
+        for (Member member : List.of(studentA1, studentA2, assistantA))
+            as(member, get("/api/v1/notifications")).andExpect(jsonPath("$.unread").value(1))
+                .andExpect(jsonPath("$.items[0].type").value("ANNOUNCEMENT"))
+                .andExpect(jsonPath("$.items[0].title").value("Annonce : Séance de révision"))
+                .andExpect(jsonPath("$.items[0].body").value("Samedi 9h, salle 3. Apportez vos copies."))
+                .andExpect(jsonPath("$.items[0].link").value("/annonces"));
+        as(ownerA, get("/api/v1/notifications/unread")).andExpect(jsonPath("$.unread").value(0));   // its author
+        as(studentB, get("/api/v1/notifications/unread")).andExpect(jsonPath("$.unread").value(0));
+
+        as(studentA1, get("/api/v1/announcements")).andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].body").value("Samedi 9h, salle 3.\nApportez vos copies."));
+        as(studentB, get("/api/v1/announcements")).andExpect(jsonPath("$.length()").value(0));
+
+        // staff only write and delete; another formation's is a 404; a title and a message are needed
+        as(studentA1, post("/api/v1/announcements").contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isForbidden());
+        as(studentA1, delete("/api/v1/announcements/" + id)).andExpect(status().isForbidden());
+        as(ownerB, delete("/api/v1/announcements/" + id)).andExpect(status().isNotFound());
+        as(assistantA, post("/api/v1/announcements").contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"\", \"body\": \"x\"}"))
+            .andExpect(status().isBadRequest());
+
+        as(assistantA, delete("/api/v1/announcements/" + id)).andExpect(status().isNoContent());
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.items.length()").value(0));
+        as(studentA1, get("/api/v1/announcements")).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    // when the results go out (D-64): required when publishing a test whose key is complete (now, or a date
+    // to come); chosen later otherwise. While scheduled the key stays complete and the copies sent wait;
+    // at the date the job publishes the key, grades them and tells their students, once
+    @Test
+    void theResultsGoOutWhenTheTrainerChose() throws Exception {
+        String full = "{\"questionNo\": 1, \"correctOptions\": \"A\"}, {\"questionNo\": 2, \"correctOptions\": \"AB\"},"
+            + " {\"questionNo\": 3, \"correctOptions\": \"C\"}";
+        String exam = draftWithQuestions();
+        key(ownerA, exam, full).andExpect(status().isOk());
+        String publish = "/api/v1/exams/" + exam + "/publish", results = "/api/v1/exams/" + exam + "/results";
+        as(ownerA, post(publish)).andExpect(status().isBadRequest());   // no choice
+        as(ownerA, post(publish).contentType(MediaType.APPLICATION_JSON).content("{\"at\": \"2020-01-01T08:00:00Z\"}"))
+            .andExpect(status().isBadRequest());   // in the past
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"));
+
+        Instant at = Instant.now().plus(Duration.ofDays(2)).truncatedTo(ChronoUnit.SECONDS);
+        as(ownerA, post(publish).contentType(MediaType.APPLICATION_JSON).content("{\"at\": \"" + at + "\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PUBLISHED"))
+            .andExpect(jsonPath("$.keyPublished").value(false)).andExpect(jsonPath("$.resultsAt").value(at.toString()));
+        as(studentA1, get("/api/v1/exams")).andExpect(jsonPath("$[0].resultsAt").value(at.toString()));
+        key(ownerA, exam, "{\"questionNo\": 1, \"correctOptions\": \"A\"}").andExpect(status().isBadRequest());   // stays complete
+
+        String mine = "/api/v1/exams/" + exam + "/submission";
+        answers(studentA1, mine + "/answers", "{\"1\": \"A\", \"2\": \"AB\"}").andExpect(status().isOk());
+        as(studentA1, post(mine + "/submit")).andExpect(jsonPath("$.status").value("SUBMITTED"));
+
+        // the date moved, then reached: released once
+        Instant later = at.plus(Duration.ofHours(3));
+        as(ownerA, put(results).contentType(MediaType.APPLICATION_JSON).content("{\"at\": \"" + later + "\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.resultsAt").value(later.toString()));
+        assertThat(releaseJob.releaseDue(at.plus(Duration.ofHours(1)))).isZero();
+        assertThat(releaseJob.releaseDue(later.plusSeconds(1))).isEqualTo(1);
+        as(studentA1, get(mine)).andExpect(jsonPath("$.status").value("GRADED")).andExpect(jsonPath("$.score").value(2));
+        as(studentA1, get("/api/v1/notifications")).andExpect(jsonPath("$.items[0].type").value("COPY_GRADED"));
+        assertThat(releaseJob.releaseDue(later.plusSeconds(60))).isZero();
+        as(ownerA, put(results).contentType(MediaType.APPLICATION_JSON).content("{\"now\": true}")).andExpect(status().isConflict());
+
+        // a key completed after publishing: the choice comes then; "Dès maintenant"
+        String second = publishedExam();
+        String secondResults = "/api/v1/exams/" + second + "/results";
+        as(ownerA, put(secondResults).contentType(MediaType.APPLICATION_JSON).content("{\"now\": true}")).andExpect(status().isBadRequest());
+        key(ownerA, second, full).andExpect(status().isOk());
+        as(studentA1, put(secondResults).contentType(MediaType.APPLICATION_JSON).content("{\"now\": true}")).andExpect(status().isForbidden());
+        as(assistantA, put(secondResults).contentType(MediaType.APPLICATION_JSON).content("{\"now\": true}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.keyPublished").value(true));
+    }
+
+    // the question bank (D-65): a test uploaded in a branch puts each question in its theme (its "Thème :"
+    // line, else the upload's theme); the bank counts the distinct questions per theme with the answered
+    // ones; a generated test draws them at random, with their answers, as a new draft
+    @Test
+    void questionsGoToTheBankAndTestsAreGeneratedFromIt() throws Exception {
+        String demo = id(as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "demo.pdf", "application/pdf",
+            DemoExam.pdf())).param("title", "Démo").param("branch", "SPECIALITE")).andExpect(status().isCreated()));
+        waitForReading(demo);
+        as(ownerA, get("/api/v1/exams/" + demo)).andExpect(jsonPath("$.questions[0].theme.name").value("Hygiène"))
+            .andExpect(jsonPath("$.questions[0].theme.branch").value("SPECIALITE")).andExpect(jsonPath("$.themes.length()").value(6));
+        byte[] docx = TestDocx.create().numbered(0, "Qui promulgue les lois ?").numbered(1, "le Roi").numbered(1, "le Ministre")
+            .numbered(0, "Le B.O. publie :").numbered(1, "les lois").numbered(1, "les romans").p("RÉPONSES").p("1 : a").bytes();
+        String law = id(as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "loi.docx", "application/octet-stream", docx))
+            .param("title", "Loi").param("branch", "COMMUN").param("theme", "législation")).andExpect(status().isCreated()));
+        waitForReading(law);
+        as(ownerA, get("/api/v1/exams/" + law)).andExpect(jsonPath("$.questions[1].theme.name").value("Législation"))
+            .andExpect(jsonPath("$.questions[1].theme.branch").value("COMMUN"));
+        // the same questions again: one copy in the bank
+        String again = id(as(assistantA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "demo2.pdf", "application/pdf",
+            DemoExam.pdf())).param("title", "Démo bis").param("branch", "SPECIALITE")).andExpect(status().isCreated()));
+        waitForReading(again);
+
+        // 12 distinct questions; 10 answered (demo's 7th is cancelled, the law's 2nd has no answer)
+        as(ownerA, get("/api/v1/bank")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.total").value(12)).andExpect(jsonPath("$.answered").value(10)).andExpect(jsonPath("$.unclassified").value(0))
+            .andExpect(jsonPath("$.themes[0].name").value("Législation"))
+            .andExpect(jsonPath("$.themes[?(@.name == 'Constantes')].questions").value(contains(2)))
+            .andExpect(jsonPath("$.themes[?(@.name == 'Constantes')].answered").value(contains(1)));
+        JsonNode themes = body(as(ownerA, get("/api/v1/themes")));
+        String hygiene = null, constantes = null, legislation = null;
+        for (JsonNode t : themes) {
+            if (t.get("name").asText().equals("Hygiène")) hygiene = t.get("id").asText();
+            if (t.get("name").asText().equals("Constantes")) constantes = t.get("id").asText();
+            if (t.get("name").asText().equals("Législation")) legislation = t.get("id").asText();
+        }
+        as(ownerA, get("/api/v1/bank/themes/" + constantes)).andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[0].correct").value("B")).andExpect(jsonPath("$[0].copies").value(2))
+            .andExpect(jsonPath("$[1].cancelled").value(true));
+
+        // a generated test: questions drawn from each theme, with their answers, as a draft to check
+        String generate = "/api/v1/bank/generate";
+        String gen = id(as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Révision\", "
+                + "\"answeredOnly\": true, \"picks\": [{\"themeId\": \"" + hygiene + "\", \"count\": 2}, {\"themeId\": \"" + legislation
+                + "\", \"count\": 1}]}"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.questions.length()").value(3))
+            .andExpect(jsonPath("$.questions[0].theme.name").value("Hygiène")).andExpect(jsonPath("$.questions[2].theme.name").value("Législation"))
+            .andExpect(jsonPath("$.themes.length()").value(2)));
+        as(ownerA, get("/api/v1/exams/" + gen + "/key")).andExpect(jsonPath("$.rows.length()").value(3));
+        as(ownerA, get("/api/v1/exams/" + gen + "/test-text")).andExpect(jsonPath("$.text").value(org.hamcrest.Matchers.containsString("RÉPONSES")));
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"X\", \"answeredOnly\": true, "
+                + "\"picks\": [{\"themeId\": \"" + legislation + "\", \"count\": 2}]}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Le thème « Législation » n'a que 1 question avec sa réponse."));
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Y\", \"answeredOnly\": false, "
+                + "\"picks\": [{\"themeId\": \"" + legislation + "\", \"count\": 2}]}")).andExpect(status().isCreated());
+
+        // staff only; another formation's theme is a 404
+        as(studentA1, get("/api/v1/bank")).andExpect(status().isForbidden());
+        as(ownerB, get("/api/v1/bank/themes/" + hygiene)).andExpect(status().isNotFound());
+        as(ownerB, get("/api/v1/bank")).andExpect(jsonPath("$.total").value(0));
+    }
+
+    // a test uploaded without a branch, classified in one go (D-65), then a mixed test drawn from several
+    // themes together
+    @Test
+    void aWholeTestIsClassifiedThenMixedTestsAreDrawn() throws Exception {
+        String demo = id(as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "demo.pdf", "application/pdf",
+            DemoExam.pdf())).param("title", "Démo")).andExpect(status().isCreated()));
+        waitForReading(demo);
+        as(ownerA, get("/api/v1/bank")).andExpect(jsonPath("$.unclassified").value(10)).andExpect(jsonPath("$.themes.length()").value(0));
+
+        String classify = "/api/v1/exams/" + demo + "/classify";
+        as(studentA1, post(classify).contentType(MediaType.APPLICATION_JSON).content("{\"branch\": \"SPECIALITE\"}")).andExpect(status().isForbidden());
+        as(ownerA, post(classify).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+        as(ownerA, post(classify).contentType(MediaType.APPLICATION_JSON).content("{\"branch\": \"SPECIALITE\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.questions[0].theme.name").value("Hygiène"))
+            .andExpect(jsonPath("$.themes.length()").value(6));
+        as(ownerA, get("/api/v1/bank")).andExpect(jsonPath("$.unclassified").value(0)).andExpect(jsonPath("$.themes.length()").value(6));
+
+        String hygiene = null, constantes = null;
+        for (JsonNode t : body(as(ownerA, get("/api/v1/themes")))) {
+            if (t.get("name").asText().equals("Hygiène")) hygiene = t.get("id").asText();
+            if (t.get("name").asText().equals("Constantes")) constantes = t.get("id").asText();
+        }
+        String generate = "/api/v1/bank/generate";
+        String mixed = "\"mixed\": {\"branches\": [{\"branch\": \"SPECIALITE\", \"themeIds\": [\"" + hygiene + "\", \"" + constantes + "\"], \"count\": ";
+        // Hygiène 2 answered, Constantes 1 (its other one is cancelled): 3 together
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"Mélange\", \"answeredOnly\": true, " + mixed + "3}]}}"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.questions.length()").value(3))
+            .andExpect(jsonPath("$.questions[*].theme.name").value(org.hamcrest.Matchers.everyItem(org.hamcrest.Matchers.in(List.of("Hygiène", "Constantes")))));
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"title\": \"Trop\", \"answeredOnly\": true, " + mixed + "4}]}}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Spécialité : ces thèmes n'ont que 3 questions avec leur réponse."));
+        // one way or the other
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Rien\", \"answeredOnly\": true}"))
+            .andExpect(status().isBadRequest());
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Les deux\", \"answeredOnly\": true, "
+                + "\"picks\": [{\"themeId\": \"" + hygiene + "\", \"count\": 1}], " + mixed + "1}]}}"))
+            .andExpect(status().isBadRequest());
+
+        // a count per branch: question 10 moved by hand to Commun, then 1 of Commun and 2 of Spécialité,
+        // each branch's questions together
+        String secourisme = body(as(ownerA, post("/api/v1/bank/questions/classify").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"examId\": \"" + demo + "\", \"questionNo\": 10, \"branch\": \"COMMUN\", \"theme\": \"Secourisme\"}")))
+            .get("theme").get("id").asText();
+        String twoBranches = "{\"title\": \"Deux branches\", \"answeredOnly\": true, \"mixed\": {\"branches\": ["
+            + "{\"branch\": \"COMMUN\", \"themeIds\": [\"" + secourisme + "\"], \"count\": 1}, "
+            + "{\"branch\": \"SPECIALITE\", \"themeIds\": [\"" + hygiene + "\", \"" + constantes + "\"], \"count\": 2}]}}";
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content(twoBranches))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.questions.length()").value(3))
+            .andExpect(jsonPath("$.questions[0].theme.name").value("Secourisme"))
+            .andExpect(jsonPath("$.questions[1].theme.branch").value("SPECIALITE")).andExpect(jsonPath("$.questions[2].theme.branch").value("SPECIALITE"));
+        // a theme under the wrong branch, a branch twice, a branch with nothing ticked
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"X\", \"answeredOnly\": true, "
+                + "\"mixed\": {\"branches\": [{\"branch\": \"COMMUN\", \"themeIds\": [\"" + hygiene + "\"], \"count\": 1}]}}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Le thème « Hygiène » n'est pas en Commun."));
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"X\", \"answeredOnly\": true, "
+                + "\"mixed\": {\"branches\": [{\"branch\": \"COMMUN\", \"themeIds\": [\"" + secourisme + "\"], \"count\": 1}, "
+                + "{\"branch\": \"COMMUN\", \"themeIds\": [\"" + secourisme + "\"], \"count\": 1}]}}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Chaque branche une seule fois."));
+        as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"X\", \"answeredOnly\": true, "
+                + "\"mixed\": {\"branches\": [{\"branch\": \"COMMUN\", \"count\": 1}]}}"))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value("Choisissez au moins un thème en Commun."));
+    }
+
+    // the bank lists its unclassified questions one by one (D-65); one classified by hand takes its
+    // copies in the other tests along, even once students started them
+    @Test
+    void unclassifiedQuestionsAreClassifiedOneByOneFromTheBank() throws Exception {
+        String first = publishedExam();
+        String second = draftWithQuestions();   // the same three questions
+        answers(studentA1, "/api/v1/exams/" + first + "/submission/answers", "{\"1\": \"A\"}").andExpect(status().isOk());
+
+        as(ownerA, get("/api/v1/bank")).andExpect(jsonPath("$.unclassified").value(3));
+        as(ownerA, get("/api/v1/bank/unclassified")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3))
+            .andExpect(jsonPath("$[0].questionNo").value(1)).andExpect(jsonPath("$[0].context").value("Un patient de 60 ans."))
+            .andExpect(jsonPath("$[1].stem").value("Q2 ?")).andExpect(jsonPath("$[1].copies").value(2));
+        as(studentA1, get("/api/v1/bank/unclassified")).andExpect(status().isForbidden());
+
+        String classify = "/api/v1/bank/questions/classify";
+        as(ownerA, post(classify).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"examId\": \"" + first + "\", \"questionNo\": 2, \"branch\": \"COMMUN\", \"theme\": \" législation \"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.questions").value(2))
+            .andExpect(jsonPath("$.theme.name").value("Législation")).andExpect(jsonPath("$.theme.branch").value("COMMUN"));
+        as(ownerA, get("/api/v1/bank/unclassified")).andExpect(jsonPath("$.length()").value(2))
+            .andExpect(jsonPath("$[*].stem").value(org.hamcrest.Matchers.containsInAnyOrder("Q1 ?", "Q3 ?")));
+        as(ownerA, get("/api/v1/bank")).andExpect(jsonPath("$.unclassified").value(2))
+            .andExpect(jsonPath("$.themes[0].name").value("Législation")).andExpect(jsonPath("$.themes[0].questions").value(1));
+        // both tests: the question's theme, and the theme among the test's own
+        for (String exam : List.of(first, second))
+            as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.questions[1].theme.name").value("Législation"))
+                .andExpect(jsonPath("$.questions[0].theme").value(nullValue()))
+                .andExpect(jsonPath("$.themes[*].name").value(contains("Législation")));
+
+        // a branch and a theme are needed; another formation's test is a 404; staff only
+        as(ownerA, post(classify).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"examId\": \"" + first + "\", \"questionNo\": 1, \"branch\": \"COMMUN\", \"theme\": \" \"}"))
+            .andExpect(status().isBadRequest());
+        as(ownerA, post(classify).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"examId\": \"" + first + "\", \"questionNo\": 9, \"branch\": \"COMMUN\", \"theme\": \"X\"}"))
+            .andExpect(status().isNotFound());
+        as(ownerB, post(classify).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"examId\": \"" + first + "\", \"questionNo\": 1, \"branch\": \"COMMUN\", \"theme\": \"X\"}"))
+            .andExpect(status().isNotFound());
+        as(studentA1, post(classify).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"examId\": \"" + first + "\", \"questionNo\": 1, \"branch\": \"COMMUN\", \"theme\": \"X\"}"))
+            .andExpect(status().isForbidden());
+    }
+
+    // the platform's bank (D-66): imported once, apart from the formation's own bank, drawn into a
+    // generated test on request; the answer a trainer gives one of its questions is remembered
+    @Test
+    void thePlatformsBankStaysApartAndCanBeMixedIn() throws Exception {
+        String tag = UUID.randomUUID().toString().substring(0, 8);
+        byte[] file = """
+            [
+              {"id": 1, "theme": "specialty", "source": "Test %1$s", "question": "Plateforme %1$s : question 1 ?", "options": {"A": "oui", "B": "non"}, "answer": "A"},
+              {"id": 2, "theme": "specialty", "source": "Test %1$s", "question": "Plateforme %1$s : question 2 ?", "options": {"A": "oui", "B": "non", "C": "peut-être"}, "answer": "c, b"},
+              {"id": 3, "theme": "commun", "source": "Test %1$s", "question": "Plateforme %1$s : question 3 ?", "options": {"A": "oui", "B": "non"}}
+            ]""".formatted(tag).getBytes(StandardCharsets.UTF_8);
+        try {
+            PlatformBankImport.Result imported = platformImport.importJson(file);
+            assertThat(imported.added()).isEqualTo(3);
+            assertThat(platformImport.importJson(file).added()).isZero();   // once only
+
+            JsonNode before = body(as(ownerA, get("/api/v1/bank")));
+            assertThat(before.get("total").asInt()).isZero();
+            int specialiteAnswered = platform(before, "SPECIALITE").get("answered").asInt();
+            int commun = platform(before, "COMMUN").get("questions").asInt();
+            assertThat(specialiteAnswered).isGreaterThanOrEqualTo(2);
+            as(ownerA, get("/api/v1/bank/platform/SPECIALITE").param("q", "plateforme " + tag)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.questions[1].correct").value("BC"))
+                .andExpect(jsonPath("$.questions[1].source").value("Test " + tag)).andExpect(jsonPath("$.questions[1].yours").value(false));
+            as(studentA1, get("/api/v1/bank/platform/COMMUN")).andExpect(status().isForbidden());
+
+            // drawn from the platform's bank, answered only: a draft with its key, its questions marked as the platform's
+            String generate = "/api/v1/bank/generate";
+            String gen = id(as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Plateforme\", "
+                    + "\"answeredOnly\": true, \"platformPicks\": [{\"branch\": \"SPECIALITE\", \"count\": 2}]}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.questions.length()").value(2))
+                .andExpect(jsonPath("$.questions[0].platform").value(true)).andExpect(jsonPath("$.questions[0].topic").value("Spécialité")));
+            as(ownerA, get("/api/v1/exams/" + gen + "/key")).andExpect(jsonPath("$.rows.length()").value(2));
+            as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Trop\", \"answeredOnly\": true, "
+                    + "\"platformPicks\": [{\"branch\": \"SPECIALITE\", \"count\": " + (specialiteAnswered + 1) + "}]}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message")
+                    .value("La banque de la plateforme (Spécialité) n'a que " + specialiteAnswered + " questions avec leur réponse."));
+
+            // a mix of the platform's Commun: its questions never join the formation's own bank, even corrected
+            String mix = id(as(ownerA, post(generate).contentType(MediaType.APPLICATION_JSON).content("{\"title\": \"Mélange\", "
+                    + "\"answeredOnly\": false, \"mixed\": {\"branches\": [{\"branch\": \"COMMUN\", \"platform\": true, \"count\": 1}]}}"))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.questions[0].platform").value(true)));
+            JsonNode drawn = body(as(ownerA, get("/api/v1/exams/" + mix))).get("questions").get(0);
+            boolean hadAnswer = body(as(ownerA, get("/api/v1/exams/" + mix + "/key"))).get("rows").size() == 1;
+            String corrected = drawn.get("stem").asText() + " (corrigée)";
+            as(ownerA, put("/api/v1/exams/" + mix + "/questions").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                    java.util.Map.of("questions", List.of(java.util.Map.of("from", 1, "stem", corrected, "options", drawn.get("options")))))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.questions[0].platform").value(true));
+            key(ownerA, mix, "{\"questionNo\": 1, \"correctOptions\": \"A\"}").andExpect(status().isOk());
+            JsonNode after = body(as(ownerA, get("/api/v1/bank")));
+            assertThat(after.get("total").asInt()).isZero();
+            assertThat(platform(after, "COMMUN").get("answered").asInt())
+                .isEqualTo(platform(before, "COMMUN").get("answered").asInt() + (hadAnswer ? 0 : 1));
+            // the answer is the formation's own, not another's
+            as(ownerA, get("/api/v1/bank/platform/COMMUN").param("q", drawn.get("stem").asText()).param("size", "100"))
+                .andExpect(jsonPath("$.questions[?(@.id && @.yours == true)].correct").value(contains("A")));
+            as(ownerB, get("/api/v1/bank/platform/COMMUN").param("q", drawn.get("stem").asText()).param("size", "100"))
+                .andExpect(jsonPath("$.questions[?(@.yours == true)]").isEmpty());
+
+            // a question already in the formation's own tests is no longer offered from the platform's bank
+            String own = createExam(ownerA);
+            as(ownerA, put("/api/v1/exams/" + own + "/questions").contentType(MediaType.APPLICATION_JSON).content(
+                    "{\"questions\": [{\"stem\": \"Plateforme " + tag + " : question 3 ?\", \"options\": [\"oui\", \"non\"]}]}"))
+                .andExpect(status().isOk());
+            JsonNode last = body(as(ownerA, get("/api/v1/bank")));
+            assertThat(last.get("total").asInt()).isEqualTo(1);
+            assertThat(platform(last, "COMMUN").get("questions").asInt()).isEqualTo(commun - 1);
+        } finally {
+            jdbc.update("delete from platform_question where source = ?", "Test " + tag);
+        }
+    }
+
+    static JsonNode platform(JsonNode summary, String branch) {
+        for (JsonNode b : summary.get("platform"))
+            if (b.get("branch").asText().equals(branch))
+                return b;
+        throw new AssertionError("no branch " + branch);
+    }
+
+    @Test
+    void aWordFileIsReadLikeAPdf() throws Exception {
+        byte[] docx = TestDocx.create().p("Thème : Hydratation")
+            .numbered(0, "Parmi les signes suivants, lesquels évoquent une déshydratation ?")
+            .numbered(1, "Soif intense").numbered(1, "Polyurie claire")
+            .numbered(0, "La fréquence respiratoire normale de l'adulte est de :")
+            .numbered(1, "6 à 8 par minute").numbered(1, "12 à 20 par minute")
+            .p("RÉPONSES").p("1 : a").p("2 : b").bytes();
+        // a browser may send a Word file under a vague type: its bytes decide
+        String exam = id(as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "Concours.docx",
+            "application/octet-stream", docx)).param("title", "Concours Word")).andExpect(status().isCreated()));
+        waitForReading(exam);
+
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.testFile").value("WORD"))
+            .andExpect(jsonPath("$.questions.length()").value(2))
+            .andExpect(jsonPath("$.questions[1].options[1]").value("12 à 20 par minute"))
+            .andExpect(jsonPath("$.warnings.length()").value(0));
+        as(ownerA, get("/api/v1/exams/" + exam + "/key")).andExpect(jsonPath("$.rows.length()").value(2))
+            .andExpect(jsonPath("$.rows[1].correctOptions").value("B"));
+        as(ownerA, get("/api/v1/exams/" + exam + "/test-text")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.testFile").value("WORD"))
+            .andExpect(jsonPath("$.text").value(startsWith("Thème : Hydratation\n1- Parmi les signes")));
+        as(assistantA, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isOk())
+            .andExpect(content().contentType(DocxText.CONTENT_TYPE))
+            .andExpect(result -> assertThat(result.getResponse().getHeader("Content-Disposition")).startsWith("attachment"));
+        as(studentA1, get("/api/v1/exams/" + exam + "/test-text")).andExpect(status().isForbidden());
+        verify(chatModel, never()).call(any(Prompt.class));
+
+        // neither a PDF nor a Word file: refused with what to do
+        as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "vieux.doc", "application/msword",
+            "\u00d0\u00cf\u0011\u00e0 an old Word file".getBytes(StandardCharsets.ISO_8859_1))).param("title", "Vieux"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value(startsWith("Le fichier doit être un PDF ou un fichier Word (.docx).")));
     }
 
     @Test

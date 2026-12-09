@@ -4,7 +4,7 @@
 // For most roles this only hides links: a hidden page can still be opened by its URL, so the
 // backend has to refuse what a role may not do. Students (LOCKED_ROLES) are also kept to their own
 // pages: App.jsx's ProtectedRoute sends any other URL back to their home page.
-import { Building2, ClipboardCheck, ClipboardList, Dumbbell, FileSearch, FileUp, LayoutDashboard, MessageSquareText, TrendingUp, Users } from "lucide-react";
+import { BookOpen, Building2, ClipboardCheck, ClipboardList, ClipboardPlus, Dumbbell, FileSearch, FileUp, GraduationCap, LayoutDashboard, Megaphone, MessageSquareText, TrendingUp, Users } from "lucide-react";
 
 // each role's name, as shown to people
 export const ROLE_LABEL = {
@@ -17,10 +17,14 @@ export const ROLE_LABEL = {
 // keyed by the `active` value each page passes to <Layout>
 // soon: shown in the sidebar as a coming page, not a link
 export const NAV_LINKS = {
+  // the courses to download, by branch and theme (D-61)
+  courses:     { to: "/cours",        label: "Cours",           icon: BookOpen },
   search:      { to: "/documents",    label: "Documents",       icon: FileSearch },
   upload:      { to: "/upload",       label: "Importer",        icon: FileUp },
   ask:         { to: "/ask",          label: "Assistant",       icon: MessageSquareText },
   members:     { to: "/members",      label: "Membres",         icon: Users },
+  // messages to the whole formation (D-63); students reach the page from the bell
+  announcements: { to: "/annonces",   label: "Annonces",        icon: Megaphone },
   formations:  { to: "/formations",   label: "Formations",      icon: Building2 },
   // the students' exam tabs (DESIGN.md rule 12)
   exams:       { to: "/examens",      label: "Examens",         icon: ClipboardList },
@@ -28,16 +32,22 @@ export const NAV_LINKS = {
   progress:    { to: "/progression",  label: "Ma progression",  icon: TrendingUp },
   // the trainer's exams and dashboard
   dashboard:   { to: "/tableau-de-bord", label: "Tableau de bord", icon: LayoutDashboard },
-  tests:       { to: "/tests",        label: "Tests",           icon: ClipboardCheck },
+  // the tests sent by the students: pick one, its stats, then each student's copy
+  results:     { to: "/resultats",    label: "Tests",           icon: ClipboardCheck },
+  // uploading a test and its answers, checking them, publishing
+  tests:       { to: "/tests",        label: "Importer des tests", icon: ClipboardPlus },
+  // each student's tests and answers (D-58)
+  students:    { to: "/etudiants",    label: "Étudiants",       icon: GraduationCap },
 };
 
 export const ROLE_TABS = {
   // the platform owner works on the formations only, never inside one
   SUPER_ADMIN: ["formations"],
-  OWNER: ["dashboard", "tests", "members", "search", "upload", "ask"],
-  ASSISTANT: ["dashboard", "tests", "search", "upload", "ask"],
-  // students take the exams, practise, follow their progress, read the documents and ask about them
-  STUDENT: ["exams", "practice", "progress", "search", "ask"],
+  OWNER: ["dashboard", "results", "students", "tests", "announcements", "members", "courses", "search", "upload", "ask"],
+  ASSISTANT: ["dashboard", "results", "students", "tests", "announcements", "courses", "search", "upload", "ask"],
+  // students take the exams, practise, follow their progress and read the documents; the assistant
+  // (ask) is staff only (DESIGN D-55, refused by the backend too)
+  STUDENT: ["exams", "practice", "progress", "courses", "search"],
 };
 
 // the roles that get the intranet's sidebar; the others keep the top bar
@@ -45,9 +55,9 @@ export const SIDEBAR_ROLES = ["OWNER", "ASSISTANT"];
 
 // how the sidebar groups a role's links; a link outside every section is left out
 export const NAV_SECTIONS = [
-  { title: "Examens",        pages: ["dashboard", "tests"] },
-  { title: "Formation",      pages: ["members"] },
-  { title: "Documents",      pages: ["search", "ask", "upload"] },
+  { title: "Examens",        pages: ["dashboard", "results", "students", "tests"] },
+  { title: "Formation",      pages: ["announcements", "members"] },
+  { title: "Documents",      pages: ["courses", "search", "ask", "upload"] },
 ];
 
 // an unknown role gets the student's links, the smallest set
@@ -57,10 +67,11 @@ export const tabsFor = (role) => ROLE_TABS[role] ?? ROLE_TABS.STUDENT;
 export const LOCKED_ROLES = ["STUDENT"];
 
 // whether `role` may be on `path`: one of its links, or a page under one ("/forms/…").
-// "Mon compte" (/compte) is everyone's: it has no link in the tabs, only the header's icon.
+// "Mon compte" (/compte) is everyone's: it has no link in the tabs, only the header's icon. So is
+// "Annonces" (/annonces): students reach it from the bell, their bottom bar being full.
 // /bienvenue is where a student chooses a password after a login link
 export const canOpen = (role, path) =>
-  !LOCKED_ROLES.includes(role) || path === "/compte" || path === "/bienvenue" ||
+  !LOCKED_ROLES.includes(role) || path === "/compte" || path === "/bienvenue" || path === "/annonces" ||
   tabsFor(role).some((page) => {
     const to = NAV_LINKS[page].to;
     return to && (path === to || path.startsWith(`${to}/`));

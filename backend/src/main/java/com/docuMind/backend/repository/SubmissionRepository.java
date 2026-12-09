@@ -40,4 +40,6 @@ public interface SubmissionRepository extends JpaRepository<Submission, String> 
     List<Submission> findByExamId(String examId);
 
     List<Submission> findByStudentIdAndTenantId(String studentId, String tenantId);
+    // the Students tab: every submission of the formation, in one query
+    List<Submission> findByTenantId(String tenantId);
 }
