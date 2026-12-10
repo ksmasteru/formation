@@ -54,6 +54,7 @@ The code says `tenant` and `Exam`.
 | Students tab: each student's tests, scores and sent copies (D-58) | | ✓ | ✓ | |
 | Dashboard: where students fail (per question, per topic) | | ✓ | ✓ | |
 | See own progress (score per exam, practice history) | | | | ✓ |
+| Download own graded report as a PDF (made by the app, D-67) | | | | ✓ |
 | Take an exam (submission), practice | | | | ✓ |
 | See practice attempts | | | | own only |
 | See the answer key | | ✓ (always) | ✓ (always) | once own submission is GRADED (in the report) |
@@ -302,6 +303,7 @@ Optional since D-50: the `RÉPONSES` section of the standard format is the usual
 - **Result view (report):** the score, then every question with the student's choices and the
   correct ones highlighted, marked right / wrong / blank / cancelled; "Mes erreurs" shows the wrong
   and blank ones only. Same view after a practice attempt. It replaces the correction document.
+  "Télécharger en PDF" saves the whole report (every question, whatever the filter) as a PDF (D-67).
 - **Student tabs** (bottom bar on mobile): Examens, Entraînement (exam list + "Au hasard"), Ma
   progression (a card per exam: official score, practice best / last / count, a small bar trend).
 - **Trainer results:** score per student; a student's answers next to the key; the error rate per
@@ -681,3 +683,15 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   own tests (same wording) is not offered. The bank page has two tabs, "Vos questions" and "Banque de
   la plateforme" (by branch, a search, 50 at a time).
 
+### 2026-12-10 — the report as a PDF (owner's request)
+- D-67. **A student downloads their own graded report as a PDF** ("Télécharger en PDF" on the
+  report of their submission or of a practice attempt): the score and the counts, then every
+  question as on the screen (its case, its text, each option with their tick, the correct ones and
+  the wrong choices marked), whatever the "Mes erreurs" filter. Made by the server from the report
+  (`ReportPdfWriter`, PDFBox, the Liberation Sans font bundled with it for "β", "≤"…), so it works
+  on a phone: `GET /api/v1/exams/{id}/submission/report.pdf` and `…/practice/{attemptId}/report.pdf`,
+  the student's own only, 409 before grading like the report. **Refines D-51**: students still never
+  get the test's or the answer PDF; this file holds only what their graded report already shows.
+  It does make the key easy to pass on to a classmate who hasn't sent their copy yet, as a
+  screenshot already could (rule 3's reason): a results date ("À une date et une heure", D-64) is
+  what keeps the key back until everyone has sent.

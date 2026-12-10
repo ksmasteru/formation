@@ -34,6 +34,7 @@ import com.docuMind.backend.repository.ExamQuestionRepository;
 import com.docuMind.backend.repository.ExamRepository;
 import com.docuMind.backend.repository.PracticeAttemptRepository;
 import com.docuMind.backend.repository.SubmissionRepository;
+import com.docuMind.backend.repository.UserRepository;
 import com.docuMind.backend.security.CurrentUser;
 
 // A student's attempts at a published exam (docs/DESIGN.md §3 rules 2, 4, 5): the submission (the
@@ -52,13 +53,15 @@ public class AttemptService {
     private final GradingService gradingService;
     private final CurrentUser currentUser;
     private final NotificationService notificationService;
+    private final UserRepository userRepository;
 
     public AttemptService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                           AnswerKeyRepository answerKeyRepository, SubmissionRepository submissionRepository,
                           PracticeAttemptRepository practiceRepository, GradingService gradingService,
                           CurrentUser currentUser,
-                          NotificationService notificationService) {
+                          NotificationService notificationService, UserRepository userRepository) {
         this.notificationService = notificationService;
+        this.userRepository = userRepository;
         this.examRepository = examRepository;
         this.questionRepository = questionRepository;
         this.answerKeyRepository = answerKeyRepository;
@@ -169,6 +172,28 @@ public class AttemptService {
     public Report practiceReport(String attemptId) {
         PracticeAttempt attempt = ownPractice(attemptId);
         return report(publishedExam(attempt.getExamId(), false), attempt);
+    }
+
+    // the same reports as a PDF to download (D-67): the student's own, once graded (409 before, like the report)
+    public record ReportPdf(String fileName, byte[] data) {}
+
+    @Transactional(readOnly = true)
+    public ReportPdf submissionReportPdf(String examId) {
+        Report r = submissionReport(examId);
+        return new ReportPdf(ReportPdfWriter.fileName("Rapport", r.title(), null),
+            ReportPdfWriter.pdf(r, "Examen corrigé", studentName()));
+    }
+
+    @Transactional(readOnly = true)
+    public ReportPdf practiceReportPdf(String attemptId) {
+        Report r = practiceReport(attemptId);
+        return new ReportPdf(ReportPdfWriter.fileName("Entraînement", r.title(), r.attempt().gradedAt()),
+            ReportPdfWriter.pdf(r, "Entraînement corrigé", studentName()));
+    }
+
+    private String studentName() {
+        return userRepository.findByIdAndTenantId(currentUser.userId(), currentUser.tenantId())
+            .map(ResultsService::name).orElse(null);
     }
 
     // every published exam: the official score, and the practice attempts (oldest first)

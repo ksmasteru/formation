@@ -2,16 +2,16 @@
 // student's choices and the correct ones; "Mes erreurs" keeps the wrong and blank ones. Three uses:
 // the student's submission (/examens/:id/rapport), a practice attempt
 // (/entrainement/:examId/:attemptId/rapport), and a student's answers for the trainer
-// (/resultats/:id/:studentId).
+// (/resultats/:id/:studentId). The student downloads their own as a PDF (D-67).
 import { useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Dumbbell } from "lucide-react";
+import { ArrowLeft, Download, Dumbbell, LoaderCircle } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
 import { ErrorBanner, ListSkeleton } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { PdfButton, ReportView } from "../components/exam";
-import { dateTime } from "../lib/exams";
+import { dateTime, download } from "../lib/exams";
 import { serverMessage } from "../lib/format";
 
 export default function ReportPage({ kind = "submission" }) {
@@ -23,6 +23,8 @@ export default function ReportPage({ kind = "submission" }) {
     const [exam, setExam] = useState(null);
     const [error, setError] = useState(null);
     const [starting, setStarting] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [pdfError, setPdfError] = useState(null);
 
     const path = {
         submission: `/api/v1/exams/${examId}/submission/report`,
@@ -45,6 +47,18 @@ export default function ReportPage({ kind = "submission" }) {
         } catch (err) {
             setError(serverMessage(err, "L'entraînement n'a pas pu commencer."));
             setStarting(false);
+        }
+    };
+
+    const savePdf = async () => {
+        setSaving(true);
+        setPdfError(null);
+        try {
+            await download(`${path}.pdf`, `Rapport - ${report.title}.pdf`);
+        } catch (err) {
+            setPdfError(serverMessage(err, "Le PDF n'a pas pu être créé."));
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -81,7 +95,14 @@ export default function ReportPage({ kind = "submission" }) {
                                         <Dumbbell aria-hidden="true" />{kind === "practice" ? "Recommencer" : "S'entraîner sur ce test"}
                                     </Button>
                                 )}
-                                {/* students never get the PDFs (DESIGN D-51): the report shows them the key */}
+                                {kind !== "staff" && graded && (
+                                    <Button size="sm" variant="outline" onClick={savePdf} disabled={saving}>
+                                        {saving ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
+                                        Télécharger en PDF
+                                    </Button>
+                                )}
+                                {pdfError && <p role="alert" className="basis-full text-sm text-crit">{pdfError}</p>}
+                                {/* students never get the test's PDFs (DESIGN D-51): the report shows them the key */}
                                 {kind === "staff" && <PdfButton path={`/api/v1/exams/${examId}/test-pdf`} title={report.title} label="Sujet" />}
                                 {kind === "staff" && exam?.hasAnswerPdf && (
                                     <PdfButton path={`/api/v1/exams/${examId}/answer-pdf`} title={`${report.title} : corrigé`} label="Corrigé (PDF)" />

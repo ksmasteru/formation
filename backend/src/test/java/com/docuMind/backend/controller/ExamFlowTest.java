@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -517,15 +518,25 @@ class ExamFlowTest {
             .andExpect(jsonPath("$.rows[1].given").value("B")).andExpect(jsonPath("$.rows[1].correct").value("AB"))
             .andExpect(jsonPath("$.rows[1].outcome").value("WRONG")).andExpect(jsonPath("$.rows[2].outcome").value("BLANK"));
         as(studentA2, get("/api/v1/exams/" + exam + "/submission/report")).andExpect(status().isNotFound());
+        // the same report as a PDF to download (D-67): the student's own only, never staff's way in
+        as(studentA1, get("/api/v1/exams/" + exam + "/submission/report.pdf")).andExpect(status().isOk())
+            .andExpect(content().contentType("application/pdf"))
+            .andExpect(header().string("Content-Disposition", startsWith("attachment;")));
+        as(studentA2, get("/api/v1/exams/" + exam + "/submission/report.pdf")).andExpect(status().isNotFound());
+        as(ownerA, get("/api/v1/exams/" + exam + "/submission/report.pdf")).andExpect(status().isForbidden());
 
         // "Au hasard" picks the only graded exam; its report after grading
         String practice = body(as(studentA1, post("/api/v1/practice/random")).andExpect(status().isOk())
             .andExpect(jsonPath("$.examId").value(exam))).get("attempt").get("id").asText();
         as(studentA1, get("/api/v1/practice/" + practice + "/report")).andExpect(status().isConflict());
+        as(studentA1, get("/api/v1/practice/" + practice + "/report.pdf")).andExpect(status().isConflict());
         answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"1\": \"A\", \"2\": \"AB\", \"3\": \"C\"}");
         as(studentA1, post("/api/v1/practice/" + practice + "/grade"));
         as(studentA1, get("/api/v1/practice/" + practice + "/report")).andExpect(jsonPath("$.right").value(3));
         as(studentA2, get("/api/v1/practice/" + practice + "/report")).andExpect(status().isNotFound());
+        as(studentA1, get("/api/v1/practice/" + practice + "/report.pdf")).andExpect(status().isOk())
+            .andExpect(content().contentType("application/pdf"));
+        as(studentA2, get("/api/v1/practice/" + practice + "/report.pdf")).andExpect(status().isNotFound());
 
         // a second graded exam: "Au hasard" avoids the one just practised
         String second = publishedExamWithPublishedKey();

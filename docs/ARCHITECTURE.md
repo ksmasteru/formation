@@ -155,7 +155,8 @@ viewer still uses an iframe.
 
 Students (a bottom tab bar on a phone): `StudentExams` (/examens), `AttemptPage` (answering, for the
 submission and practice; autosave one save at a time; no PDF), `ReportPage` (the report after "Me corriger",
-also the trainer's view of a student's copy, with the PDFs for staff only), `PracticePage` (/entrainement, "Au hasard"),
+also the trainer's view of a student's copy, with the PDFs for staff only; the student's "Télécharger en PDF",
+made by `ReportPdfWriter` on the server, D-67), `PracticePage` (/entrainement, "Au hasard"),
 `ProgressPage` (/progression). Trainer and assistants: `Students` (/etudiants) and `StudentPage` (/etudiants/:id: a
 student's tests and copies), `ReviewTests` (/resultats, the "Tests" tab: the published tests, then
 `ExamResults` /resultats/:id and a copy /resultats/:id/:studentId; the drafts to check on top), `StaffExams`

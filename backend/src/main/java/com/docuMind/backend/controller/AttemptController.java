@@ -1,7 +1,13 @@
 package com.docuMind.backend.controller;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +23,7 @@ import com.docuMind.backend.model.ResultForms.Progress;
 import com.docuMind.backend.model.ResultForms.RandomPractice;
 import com.docuMind.backend.model.ResultForms.Report;
 import com.docuMind.backend.services.AttemptService;
+import com.docuMind.backend.services.AttemptService.ReportPdf;
 
 import jakarta.validation.Valid;
 
@@ -76,6 +83,12 @@ public class AttemptController {
         return attemptService.submissionReport(id);
     }
 
+    // GET /api/v1/exams/{id}/submission/report.pdf: the same report as a PDF to download (D-67)
+    @GetMapping("/exams/{id}/submission/report.pdf")
+    public ResponseEntity<ByteArrayResource> submissionReportPdf(@PathVariable String id) {
+        return pdf(attemptService.submissionReportPdf(id));
+    }
+
     // POST /api/v1/practice/random: "Au hasard", an attempt on one of the student's graded exams
     @PostMapping("/practice/random")
     public RandomPractice randomPractice() {
@@ -85,6 +98,11 @@ public class AttemptController {
     @GetMapping("/practice/{attemptId}/report")
     public Report practiceReport(@PathVariable String attemptId) {
         return attemptService.practiceReport(attemptId);
+    }
+
+    @GetMapping("/practice/{attemptId}/report.pdf")
+    public ResponseEntity<ByteArrayResource> practiceReportPdf(@PathVariable String attemptId) {
+        return pdf(attemptService.practiceReportPdf(attemptId));
     }
 
     // GET /api/v1/me/progress: the official score per exam and the practice history
@@ -101,5 +119,13 @@ public class AttemptController {
     @PostMapping("/practice/{attemptId}/grade")
     public AttemptView gradePractice(@PathVariable String attemptId) {
         return attemptService.gradePractice(attemptId);
+    }
+
+    // a download; the file name is encoded (RFC 5987): French titles, accents
+    private static ResponseEntity<ByteArrayResource> pdf(ReportPdf file) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment().filename(file.fileName(), StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(headers).contentType(MediaType.APPLICATION_PDF)
+            .contentLength(file.data().length).body(new ByteArrayResource(file.data()));
     }
 }
