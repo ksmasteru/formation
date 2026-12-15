@@ -58,13 +58,20 @@ export default function PracticePage() {
                         <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
                                 <Link to={`/examens/${r.examId}/rapport`} className="font-medium text-foreground hover:underline">{r.title}</Link>
-                                <p className="mt-1 text-xs text-muted-foreground">
-                                    Note officielle <Score score={r.submission.score} total={r.submission.total} className="text-xs" />
-                                </p>
-                                <p className="mt-0.5 text-xs text-muted-foreground">
-                                    {r.practiceCount === 0 ? "Pas encore d'entraînement"
-                                        : <>{r.practiceCount} {plural(r.practiceCount, "entraînement")} · meilleur <Score score={r.practiceBest.score} total={r.practiceBest.total} className="text-xs" /></>}
-                                </p>
+                                {r.practiceCount === 0 ? (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                        Pas encore d'entraînement · note officielle <Score score={r.submission.score} total={r.submission.total} className="text-xs" />
+                                    </p>
+                                ) : (
+                                    <>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            Dernier entraînement <Score score={r.practiceLast.score} total={r.practiceLast.total} className="text-xs" /> · {dateTime(r.practiceLast.gradedAt)}
+                                        </p>
+                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                            {r.practiceCount} {plural(r.practiceCount, "entraînement")} · meilleur <Score score={r.practiceBest.score} total={r.practiceBest.total} className="text-xs" /> · note officielle <Score score={r.submission.score} total={r.submission.total} className="text-xs" />
+                                        </p>
+                                    </>
+                                )}
                             </div>
                             <Button size="sm" onClick={() => start(r.examId)} disabled={busy != null}><Dumbbell aria-hidden="true" />S'entraîner</Button>
                         </div>
