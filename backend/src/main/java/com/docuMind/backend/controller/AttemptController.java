@@ -77,6 +77,13 @@ public class AttemptController {
         return attemptService.startPractice(id);
     }
 
+    // POST /api/v1/exams/{id}/practice/mistakes: "S'entraîner sur mes erreurs" (D-68), an attempt on the
+    // questions wrong or blank in the latest graded attempt, or the one still open on them
+    @PostMapping("/exams/{id}/practice/mistakes")
+    public AttemptView startMistakesPractice(@PathVariable String id) {
+        return attemptService.startMistakesPractice(id);
+    }
+
     // GET /api/v1/exams/{id}/submission/report: the graded submission, question by question
     @GetMapping("/exams/{id}/submission/report")
     public Report submissionReport(@PathVariable String id) {

@@ -341,6 +341,55 @@ class ExamFlowTest {
     }
 
     @Test
+    void practiceOnMyMistakesKeepsToTheQuestionsWrongOrBlankInTheLatestGradedAttempt() throws Exception {
+        String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
+        as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")).andExpect(status().isConflict());   // not graded
+        as(ownerA, post("/api/v1/exams/" + exam + "/practice/mistakes")).andExpect(status().isForbidden());
+        answers(studentA1, "/api/v1/exams/" + exam + "/submission/answers", "{\"1\": \"A\", \"2\": \"B\"}");
+        as(studentA1, post("/api/v1/exams/" + exam + "/submission/grade")).andExpect(jsonPath("$.score").value(1));
+        as(studentA1, get("/api/v1/me/progress")).andExpect(jsonPath("$.rows[0].mistakesToReview").value(2));
+
+        // 2 wrong, 3 blank; the open one is returned again, and a whole-exam attempt can be open beside it
+        String first = id(as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.questionNos.length()").value(2))
+            .andExpect(jsonPath("$.questionNos[0]").value(2)).andExpect(jsonPath("$.questionNos[1]").value(3)));
+        as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")).andExpect(jsonPath("$.id").value(first));
+        String whole = id(as(studentA1, post("/api/v1/exams/" + exam + "/practice"))
+            .andExpect(jsonPath("$.questionNos").doesNotExist()));
+        assertThat(whole).isNotEqualTo(first);
+
+        // an answer to a question it is not on is refused; scored out of its own 2 questions
+        answers(studentA1, "/api/v1/practice/" + first + "/answers", "{\"1\": \"B\", \"2\": \"AB\"}")
+            .andExpect(status().isBadRequest());
+        answers(studentA1, "/api/v1/practice/" + first + "/answers", "{\"2\": \"AB\", \"3\": \"B\"}")
+            .andExpect(status().isOk());
+        as(studentA1, post("/api/v1/practice/" + first + "/grade")).andExpect(jsonPath("$.score").value(1))
+            .andExpect(jsonPath("$.total").value(2));
+        as(studentA1, get("/api/v1/practice/" + first + "/report")).andExpect(jsonPath("$.rows.length()").value(2))
+            .andExpect(jsonPath("$.wrong").value(1));
+        // what is left: question 3; a mistakes session is not a "best" whole-exam score
+        as(studentA1, get("/api/v1/me/progress")).andExpect(jsonPath("$.rows[0].mistakesToReview").value(1))
+            .andExpect(jsonPath("$.rows[0].practiceLast.mistakes").value(true))
+            .andExpect(jsonPath("$.rows[0].practiceBest").doesNotExist());
+
+        String second = id(as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes"))
+            .andExpect(jsonPath("$.questionNos.length()").value(1)).andExpect(jsonPath("$.questionNos[0]").value(3)));
+        answers(studentA1, "/api/v1/practice/" + second + "/answers", "{\"3\": \"C\"}");
+        as(studentA1, post("/api/v1/practice/" + second + "/grade")).andExpect(jsonPath("$.score").value(1))
+            .andExpect(jsonPath("$.total").value(1));
+        as(studentA1, get("/api/v1/me/progress")).andExpect(jsonPath("$.rows[0].mistakesToReview").value(0));
+        as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")).andExpect(status().isConflict());
+
+        // a key change re-grades it out of its own questions still
+        key(ownerA, exam, "{\"questionNo\": 1, \"correctOptions\": \"A\"}, {\"questionNo\": 2, \"correctOptions\": \"AB\"},"
+            + " {\"questionNo\": 3, \"correctOptions\": \"B\"}").andExpect(status().isOk());
+        as(studentA1, get("/api/v1/exams/" + exam + "/practice")).andExpect(jsonPath("$[?(@.id == '" + second + "')].score").value(0))
+            .andExpect(jsonPath("$[?(@.id == '" + second + "')].total").value(1));
+        // the official score is untouched by practice
+        as(studentA1, get("/api/v1/exams/" + exam + "/submission")).andExpect(jsonPath("$.score").value(1));
+    }
+
+    @Test
     void theDatabaseKeepsOneOpenPracticeAttemptPerStudent() throws Exception {
         String exam = publishedExam();
         String insert = "insert into practice_attempt (id, tenant_id, exam_id, student_id, answers, status, started_at) "

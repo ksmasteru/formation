@@ -25,11 +25,15 @@ public final class ResultForms {
 
     // ---- the student's progress ----
 
-    public record Score(String attemptId, int score, int total, Instant gradedAt) {}
+    // mistakes: a practice attempt on my mistakes (D-68), scored out of those questions only
+    public record Score(String attemptId, int score, int total, Instant gradedAt, boolean mistakes) {}
 
+    // practiceBest: the best whole-exam attempt (a mistakes session's score is not comparable), null if
+    // none; practiceLast: the latest graded attempt of either kind. mistakesToReview: how many questions
+    // "S'entraîner sur mes erreurs" would give now (wrong or blank in the latest graded attempt, D-68)
     public record ExamProgress(String examId, String title, Instant publishedAt, boolean keyPublished,
                                AttemptView submission, int practiceCount, Score practiceBest, Score practiceLast,
-                               List<Score> practice) {}
+                               List<Score> practice, int mistakesToReview) {}
 
     // averagePercent: the mean of the official scores (graded exams with total > 0), null if none
     public record Progress(int exams, int graded, Double averagePercent, List<ExamProgress> rows) {}

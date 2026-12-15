@@ -75,6 +75,10 @@ public abstract class BaseAttempt extends TenantOwned {
     public Instant getGradedAt()            { return gradedAt; }
     public boolean isGraded()               { return status == AttemptStatus.GRADED; }
 
+    // whether this attempt is on question n: every question, except a practice attempt on my
+    // mistakes (D-68), which grading, the report and the saved answers keep to its own questions
+    public boolean covers(int questionNo)   { return true; }
+
     // a new map each time, so Hibernate sees the change
     public void setAnswers(Map<String, String> answers) {
         this.answers = new HashMap<>(answers);

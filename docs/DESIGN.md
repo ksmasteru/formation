@@ -104,8 +104,10 @@ The code says `tenant` and `Exam`.
 5. **PracticeAttempt** = unlimited retakes, available only once the student's submission is GRADED.
    Each attempt starts blank, autosaves, and is graded with "Grade me", which shows the same report.
    The student picks the exam to practise, or taps **"Au hasard"**: the app picks one of their graded
-   exams at random (not the one just practised when there is a choice). Only the student sees their
-   practice attempts; the trainer never does, and they never count in the trainer's figures.
+   exams at random (not the one just practised when there is a choice). **"S'entraîner sur mes
+   erreurs"** gives an attempt on only the questions wrong or blank in their latest correction (D-68).
+   Only the student sees their practice attempts; the trainer never does, and they never count in the
+   trainer's figures.
 6. Grading is all-or-nothing. A question is correct only if the selected options exactly match the key.
    Blank = wrong. Cancelled questions are left out.
    `score = correct count`, `total = question_count − cancelled count`.
@@ -162,8 +164,9 @@ Submission(id, tenant_id, exam_id, student_id, answers jsonb {"1":"AC"},
   UNIQUE (exam_id, student_id)
 
 PracticeAttempt(id, tenant_id, exam_id, student_id, answers jsonb,
-                status IN_PROGRESS|GRADED, score, total, started_at, graded_at)
-  at most one IN_PROGRESS per (exam_id, student_id)   -- partial unique index
+                status IN_PROGRESS|GRADED, score, total, started_at, graded_at,
+                question_nos jsonb)                   -- null = the whole exam; else my mistakes (D-68)
+  at most one IN_PROGRESS per (exam_id, student_id, question_nos is not null)   -- partial unique index
 ```
 
 `ExamQuestion` also keeps `source_no`: the number printed in the PDF (may skip or repeat). The app's
@@ -304,7 +307,8 @@ Optional since D-50: the `RÉPONSES` section of the standard format is the usual
   correct ones highlighted, marked right / wrong / blank / cancelled; "Mes erreurs" shows the wrong
   and blank ones only. Same view after a practice attempt. It replaces the correction document.
   "Télécharger en PDF" saves the whole report (every question, whatever the filter) as a PDF (D-67).
-- **Student tabs** (bottom bar on mobile): Examens, Entraînement (exam list + "Au hasard"), Ma
+- **Student tabs** (bottom bar on mobile): Examens, Entraînement (exam list + "Au hasard"; per exam
+  "S'entraîner" and "S'entraîner sur mes erreurs", D-68), Ma
   progression (a card per exam: official score, practice best / last / count, a small bar trend).
 - **Trainer results:** score per student; a student's answers next to the key; the error rate per
   question shown with the question text.
@@ -695,3 +699,19 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   It does make the key easy to pass on to a classmate who hasn't sent their copy yet, as a
   screenshot already could (rule 3's reason): a results date ("À une date et une heure", D-64) is
   what keeps the key back until everyone has sent.
+
+### 2026-12-15 — practising my mistakes (owner's request)
+- D-68. **"S'entraîner sur mes erreurs"**, a second button on each exam of the Entraînement tab: a
+  practice attempt on only the questions **wrong or blank in the student's latest graded attempt**
+  (their submission, or a practice attempt graded after it; cancelled questions never count), so
+  repeating it narrows down to what is still wrong. Disabled when there is none, with the count
+  shown ("(3)"); `POST /api/v1/exams/{id}/practice/mistakes`, 409 before the submission is graded
+  and when nothing is left. `practice_attempt.question_nos` (jsonb, null = the whole exam, V11)
+  holds the questions, set once; grading, the report, the saved answers (an answer to another
+  question is a 400) and the re-grading after a key change (rule 7) keep to them, so the score is
+  out of those questions. **One open attempt per kind**: the partial unique index is now on
+  (exam, student, question_nos is not null), so a mistakes session does not get in the way of a
+  whole-test attempt left half done. **Refines D-5.** In the progress, "meilleur" and the score
+  trend count whole-test attempts only (a 1/1 on one question is not comparable); "dernier" is
+  the latest of either kind, labelled "(mes erreurs)". After such a session, its report's button
+  is "Continuer sur mes erreurs".

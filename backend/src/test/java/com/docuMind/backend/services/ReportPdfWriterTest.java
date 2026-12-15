@@ -24,7 +24,7 @@ class ReportPdfWriterTest {
     static final Instant GRADED = Instant.parse("2026-12-09T13:30:00Z");
 
     static Report report(List<ReportRow> rows, int score, int total) {
-        AttemptView a = new AttemptView("a", AttemptStatus.GRADED, Map.of(), score, total, GRADED, GRADED, GRADED);
+        AttemptView a = new AttemptView("a", AttemptStatus.GRADED, Map.of(), score, total, GRADED, GRADED, GRADED, null);
         int[] n = new int[4];
         rows.forEach(r -> n[r.outcome().ordinal()]++);
         return new Report("e", "Planification sanitaire : série 2", null, a, n[0], n[1], n[2], n[3], rows);

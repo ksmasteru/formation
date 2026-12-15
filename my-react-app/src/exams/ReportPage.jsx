@@ -39,10 +39,12 @@ export default function ReportPage({ kind = "submission" }) {
     }, [path, examId]);
     useEffect(load, [load]);
 
+    // after a session on my mistakes (D-68), carry on with those still wrong; else the whole test
+    const onMistakes = kind === "practice" && Boolean(report?.attempt?.questionNos);
     const practise = async () => {
         setStarting(true);
         try {
-            const { data } = await apiClient.post(`/api/v1/exams/${examId}/practice`);
+            const { data } = await apiClient.post(`/api/v1/exams/${examId}/practice${onMistakes ? "/mistakes" : ""}`);
             navigate(`/entrainement/${examId}/${data.id}`);
         } catch (err) {
             setError(serverMessage(err, "L'entraînement n'a pas pu commencer."));
@@ -79,7 +81,8 @@ export default function ReportPage({ kind = "submission" }) {
                 <>
                     <header className="mt-3">
                         <p className="text-xs font-medium uppercase tracking-wide text-primary">
-                            {kind === "practice" ? "Entraînement corrigé" : kind === "staff" ? "Copie de l'étudiant" : "Examen corrigé"}
+                            {kind === "practice" ? (onMistakes ? "Entraînement corrigé · mes erreurs" : "Entraînement corrigé")
+                                : kind === "staff" ? "Copie de l'étudiant" : "Examen corrigé"}
                         </p>
                         <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{report.title}</h1>
                         <p className="mt-1 text-sm text-muted-foreground">
@@ -92,7 +95,8 @@ export default function ReportPage({ kind = "submission" }) {
                             <>
                                 {kind !== "staff" && (
                                     <Button size="sm" onClick={practise} disabled={starting}>
-                                        <Dumbbell aria-hidden="true" />{kind === "practice" ? "Recommencer" : "S'entraîner sur ce test"}
+                                        <Dumbbell aria-hidden="true" />
+                                        {kind !== "practice" ? "S'entraîner sur ce test" : onMistakes ? "Continuer sur mes erreurs" : "Recommencer"}
                                     </Button>
                                 )}
                                 {kind !== "staff" && graded && (

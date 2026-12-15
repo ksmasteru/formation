@@ -250,6 +250,7 @@ strip, verbatim check, scan detection, stale-run guard. Never a real trainer fil
 | `GET …/submission/report.pdf`, `GET /api/v1/practice/{attemptId}/report.pdf` | either report as a PDF to download (D-67) |
 | `GET /api/v1/me/progress` | per published exam: the submission (status, score, total, graded at) and the graded practice attempts (count, best, last, every score in order) |
 | `POST /api/v1/practice/random` | an open attempt on a random graded exam, not the last one practised when there is a choice; 409 if no exam is graded yet |
+| `POST /api/v1/exams/{id}/practice/mistakes` | "S'entraîner sur mes erreurs" (DESIGN D-68): an attempt on the questions wrong or blank in the latest graded attempt (`questionNos`), or the one still open on them; 409 before the submission is graded and when none is left. `/me/progress` gives `mistakesToReview` per exam |
 
 **3b. UI** ✅, tabs in the student navigation (a bottom bar on a phone): **Examens**, **Entraînement**,
 **Ma progression** (`my-react-app/src/exams/`).

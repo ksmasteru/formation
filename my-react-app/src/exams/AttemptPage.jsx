@@ -23,6 +23,8 @@ export default function AttemptPage({ practice = false }) {
     const [exam, setExam] = useState(null);
     const [answers, setAnswers] = useState(null);
     const [graded, setGraded] = useState(false);
+    // a practice attempt on my mistakes (D-68): its question numbers, null = the whole exam
+    const [questionNos, setQuestionNos] = useState(null);
     // a submission sent and waiting for the key: shown read-only
     const [sentAt, setSentAt] = useState(null);
     const [error, setError] = useState(null);
@@ -45,6 +47,7 @@ export default function AttemptPage({ practice = false }) {
         setExam(e);
         setAnswers(attempt?.answers ?? {});
         setGraded(attempt?.status === "GRADED");
+        setQuestionNos(attempt?.questionNos ?? null);
         setSentAt(attempt?.status === "SUBMITTED" ? attempt.submittedAt : null);
     }).catch((err) => setError(serverMessage(err, err.message || "L'examen n'a pas pu être chargé."))), [examId, attemptId, practice]);
     useEffect(() => { load(); }, [load]);
@@ -61,8 +64,12 @@ export default function AttemptPage({ practice = false }) {
         autosave.schedule(next);
     };
 
+    const questions = useMemo(() => {
+        if (!exam) return [];
+        return questionNos ? exam.questions.filter((q) => questionNos.includes(q.no)) : exam.questions;
+    }, [exam, questionNos]);
     const answered = useMemo(() => Object.keys(answers ?? {}).length, [answers]);
-    const total = exam?.questions.length ?? 0;
+    const total = questions.length;
 
     const grade = async () => {
         setGrading(true);
@@ -101,8 +108,15 @@ export default function AttemptPage({ practice = false }) {
             {exam && answers && (
                 <>
                     <header>
-                        <p className="text-xs font-medium uppercase tracking-wide text-primary">{practice ? "Entraînement" : "Examen"}</p>
+                        <p className="text-xs font-medium uppercase tracking-wide text-primary">
+                            {!practice ? "Examen" : questionNos ? "Entraînement · mes erreurs" : "Entraînement"}
+                        </p>
                         <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
+                        {questionNos && (
+                            <p className="mt-1 text-sm text-foreground">
+                                Seulement les {total} {plural(total, "question")} que vous aviez {total > 1 ? "manquées" : "manquée"} à votre dernière correction.
+                            </p>
+                        )}
                         <p className="mt-1 text-sm text-muted-foreground">
                             Plusieurs réponses possibles par question. Vos réponses s'enregistrent toutes seules{practice ? "." : " ; envoyez-les à la fin."}
                         </p>
@@ -130,7 +144,7 @@ export default function AttemptPage({ practice = false }) {
                     </div>
 
                     <div className="mt-4 space-y-4">
-                        {exam.questions.map((q) => (
+                        {questions.map((q) => (
                             <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={answers[q.no] ?? ""} disabled={Boolean(sentAt)}
                                 onChange={(letters) => change(String(q.no), letters)} />
                         ))}
@@ -178,7 +192,7 @@ export default function AttemptPage({ practice = false }) {
                         <SheetContent side="bottom" className="max-h-[70vh]">
                             <SheetHeader><SheetTitle>Aller à une question</SheetTitle></SheetHeader>
                             <div className="grid grid-cols-6 gap-2 overflow-y-auto px-4 pb-6 sm:grid-cols-10">
-                                {exam.questions.map((q) => (
+                                {questions.map((q) => (
                                     <a key={q.no} href={`#q${q.no}`} onClick={() => setNavOpen(false)}
                                         className={`flex h-10 items-center justify-center rounded-md border font-data text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                                             answers[q.no] ? "border-primary bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"}`}>

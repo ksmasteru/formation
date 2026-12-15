@@ -66,8 +66,9 @@ public class RegradeService {
         return graded;
     }
 
+    // an attempt on my mistakes (D-68) stays scored out of its own questions
     private int regrade(BaseAttempt attempt, List<AnswerKey> key) {
-        GradingService.Grade grade = gradingService.grade(attempt.getAnswers(), key);
+        GradingService.Grade grade = gradingService.grade(attempt.getAnswers(), AttemptService.covered(key, attempt));
         attempt.regrade(grade.score(), grade.total());
         return 1;
     }

@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.exception.NotFoundException;
+import com.docuMind.backend.model.AnswerKey;
 import com.docuMind.backend.model.BaseAttempt;
 import com.docuMind.backend.model.Exam;
 import com.docuMind.backend.model.ExamForms.AttemptView;
@@ -140,7 +141,33 @@ public class AttemptService {
             throw new ConflictException("L'entraînement s'ouvre une fois votre test corrigé.");
         practiceRepository.openIfNone(UUID.randomUUID().toString(), exam.getTenantId(), examId, studentId);
         return AttemptView.of(practiceRepository
-            .findFirstByExamIdAndStudentIdAndStatus(examId, studentId, AttemptStatus.IN_PROGRESS).orElseThrow());
+            .findFirstByExamIdAndStudentIdAndStatusAndQuestionNosIsNull(examId, studentId, AttemptStatus.IN_PROGRESS)
+            .orElseThrow());
+    }
+
+    // "S'entraîner sur mes erreurs" (D-68): an attempt on the questions wrong or blank in the latest graded
+    // attempt (the submission, or a practice attempt graded after it), or the one already open on my
+    // mistakes. 409 before the submission is graded, and when there is no mistake left to rework
+    @Transactional
+    public AttemptView startMistakesPractice(String examId) {
+        Exam exam = publishedExam(examId, true);
+        String studentId = currentUser.userId();
+        Submission submission = submissionRepository.findByExamIdAndStudentId(examId, studentId)
+            .filter(Submission::isGraded)
+            .orElseThrow(() -> new ConflictException("L'entraînement s'ouvre une fois votre test corrigé."));
+        var open = practiceRepository.findFirstByExamIdAndStudentIdAndStatusAndQuestionNosIsNotNull(
+            examId, studentId, AttemptStatus.IN_PROGRESS);
+        if (open.isPresent())
+            return AttemptView.of(open.get());
+        List<Integer> mistakes = mistakes(answerKeyRepository.findByExamIdOrderByQuestionNo(examId),
+            latestGraded(submission, practiceRepository.findByExamIdAndStudentIdOrderByStartedAtDesc(examId, studentId)));
+        if (mistakes.isEmpty())
+            throw new ConflictException("Aucune erreur à retravailler : votre dernière correction est sans faute.");
+        String json = mistakes.stream().map(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+        practiceRepository.openMistakesIfNone(UUID.randomUUID().toString(), exam.getTenantId(), examId, studentId, json);
+        return AttemptView.of(practiceRepository
+            .findFirstByExamIdAndStudentIdAndStatusAndQuestionNosIsNotNull(examId, studentId, AttemptStatus.IN_PROGRESS)
+            .orElseThrow());
     }
 
     @Transactional
@@ -204,21 +231,31 @@ public class AttemptService {
         Map<String, Submission> submissions = new HashMap<>();
         submissionRepository.findByStudentIdAndTenantId(studentId, tenantId).forEach(s -> submissions.put(s.getExamId(), s));
         Map<String, List<Score>> practice = new HashMap<>();
+        Map<String, List<PracticeAttempt>> graded = new HashMap<>();
         for (PracticeAttempt p : practiceRepository.findByStudentIdAndTenantIdOrderByStartedAtAsc(studentId, tenantId))
-            if (p.isGraded())
+            if (p.isGraded()) {
+                graded.computeIfAbsent(p.getExamId(), x -> new ArrayList<>()).add(p);
                 practice.computeIfAbsent(p.getExamId(), x -> new ArrayList<>())
-                    .add(new Score(p.getId(), p.getScore(), p.getTotal(), p.getGradedAt()));
+                    .add(new Score(p.getId(), p.getScore(), p.getTotal(), p.getGradedAt(), p.isMistakes()));
+            }
         List<ExamProgress> rows = new ArrayList<>();
         List<int[]> official = new ArrayList<>();
         for (Exam e : examRepository.findByTenantIdAndStatusOrderByPublishedAtDesc(tenantId, ExamStatus.PUBLISHED)) {
             Submission s = submissions.get(e.getId());
-            if (s != null && s.isGraded())
+            int toReview = 0;
+            if (s != null && s.isGraded()) {
                 official.add(new int[] { s.getScore(), s.getTotal() });
-            List<Score> scores = practice.getOrDefault(e.getId(), List.of());
-            Score best = scores.stream().max(Comparator.comparingDouble(AttemptService::ratio)).orElse(null);
+                toReview = mistakes(answerKeyRepository.findByExamIdOrderByQuestionNo(e.getId()),
+                    latestGraded(s, graded.getOrDefault(e.getId(), List.of()))).size();
+            }
+            // graded in the order they were started: the latest graded is the one graded last
+            List<Score> scores = new ArrayList<>(practice.getOrDefault(e.getId(), List.of()));
+            scores.sort(Comparator.comparing(Score::gradedAt));
+            Score best = scores.stream().filter(x -> !x.mistakes())
+                .max(Comparator.comparingDouble(AttemptService::ratio)).orElse(null);
             rows.add(new ExamProgress(e.getId(), e.getTitle(), e.getPublishedAt(), e.isKeyPublished(),
                 s == null ? null : AttemptView.of(s), scores.size(), best,
-                scores.isEmpty() ? null : scores.get(scores.size() - 1), scores));
+                scores.isEmpty() ? null : scores.get(scores.size() - 1), scores, toReview));
         }
         return new Progress(rows.size(), official.size(), Reports.averagePercent(official), rows);
     }
@@ -247,7 +284,9 @@ public class AttemptService {
     private Report report(Exam exam, BaseAttempt attempt) {
         if (!attempt.isGraded())
             throw new ConflictException("Le rapport s'ouvre une fois la copie corrigée.");
-        List<ReportRow> rows = Reports.rows(questionRepository.findByExamIdOrderByQuestionNo(exam.getId()),
+        List<ReportRow> rows = Reports.rows(
+            questionRepository.findByExamIdOrderByQuestionNo(exam.getId()).stream()
+                .filter(q -> attempt.covers(q.getQuestionNo())).toList(),
             answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()), attempt.getAnswers());
         return new Report(exam.getId(), exam.getTitle(), null, AttemptView.of(attempt), Reports.count(rows, Outcome.RIGHT),
             Reports.count(rows, Outcome.WRONG), Reports.count(rows, Outcome.BLANK), Reports.count(rows, Outcome.CANCELLED), rows);
@@ -286,7 +325,9 @@ public class AttemptService {
             throw new ConflictException("Corrigé : les réponses ne peuvent plus changer.");
         if (attempt.getStatus() == AttemptStatus.SUBMITTED)
             throw new ConflictException("Copie envoyée : les réponses ne peuvent plus changer.");
-        attempt.setAnswers(AnswerNormaliser.normaliseAll(answers, questionRepository.findByExamIdOrderByQuestionNo(attempt.getExamId())));
+        // an answer to a question the attempt is not on (D-68) is a 400, like one to no question at all
+        attempt.setAnswers(AnswerNormaliser.normaliseAll(answers, questionRepository.findByExamIdOrderByQuestionNo(attempt.getExamId())
+            .stream().filter(q -> attempt.covers(q.getQuestionNo())).toList()));
         return saver.apply(attempt);
     }
 
@@ -296,8 +337,32 @@ public class AttemptService {
         if (!exam.isKeyPublished())
             throw new ConflictException("Le corrigé n'est pas encore publié : la correction sera possible ensuite.");
         GradingService.Grade grade = gradingService.grade(attempt.getAnswers(),
-            answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()));
+            covered(answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()), attempt));
         attempt.grade(grade.score(), grade.total());
         return saver.apply(attempt);
+    }
+
+    // the key rows of the questions an attempt is on (all of them, except on my mistakes: D-68)
+    static List<AnswerKey> covered(List<AnswerKey> key, BaseAttempt attempt) {
+        return key.stream().filter(k -> attempt.covers(k.getQuestionNo())).toList();
+    }
+
+    // the graded attempt "my mistakes" come from (D-68): the submission, or a practice attempt graded after it
+    private static BaseAttempt latestGraded(Submission submission, List<PracticeAttempt> practice) {
+        BaseAttempt latest = submission;
+        for (PracticeAttempt p : practice)
+            if (p.isGraded() && p.getGradedAt().isAfter(latest.getGradedAt()))
+                latest = p;
+        return latest;
+    }
+
+    // the questions wrong or left blank in a graded attempt, among those it was on; cancelled ones never count
+    private static List<Integer> mistakes(List<AnswerKey> key, BaseAttempt attempt) {
+        return covered(key, attempt).stream()
+            .filter(k -> {
+                Outcome o = Reports.outcome(attempt.getAnswers().get(String.valueOf(k.getQuestionNo())), k);
+                return o == Outcome.WRONG || o == Outcome.BLANK;
+            })
+            .map(AnswerKey::getQuestionNo).sorted().toList();
     }
 }

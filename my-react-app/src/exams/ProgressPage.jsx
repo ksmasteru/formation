@@ -57,12 +57,15 @@ export default function ProgressPage() {
                                         <div className="mt-3 flex items-end justify-between gap-4 border-t pt-3">
                                             <div className="text-xs text-muted-foreground">
                                                 <p>{r.practiceCount} {plural(r.practiceCount, "entraînement")}</p>
-                                                <p className="mt-0.5">Meilleur <Score score={r.practiceBest.score} total={r.practiceBest.total} className="text-xs" /></p>
-                                                <p className="mt-0.5">Dernier <Score score={r.practiceLast.score} total={r.practiceLast.total} className="text-xs" /></p>
+                                                {r.practiceBest && <p className="mt-0.5">Meilleur <Score score={r.practiceBest.score} total={r.practiceBest.total} className="text-xs" /></p>}
+                                                <p className="mt-0.5">Dernier{r.practiceLast.mistakes && " (mes erreurs)"} <Score score={r.practiceLast.score} total={r.practiceLast.total} className="text-xs" /></p>
                                             </div>
-                                            <ScoreTrend label={`Notes d'entraînement de ${r.title}`}
-                                                scores={r.practice.slice(-20).map((p) => ({ key: p.attemptId, value: percent(p.score, p.total) ?? 0,
-                                                    detail: `${scoreText(p.score, p.total)} · ${dateTime(p.gradedAt)}` }))} />
+                                            {/* whole-test attempts only: a session on my mistakes (D-68) is out of a few questions */}
+                                            {r.practice.some((p) => !p.mistakes) && (
+                                                <ScoreTrend label={`Notes d'entraînement de ${r.title}`}
+                                                    scores={r.practice.filter((p) => !p.mistakes).slice(-20).map((p) => ({ key: p.attemptId, value: percent(p.score, p.total) ?? 0,
+                                                        detail: `${scoreText(p.score, p.total)} · ${dateTime(p.gradedAt)}` }))} />
+                                            )}
                                         </div>
                                     )}
                                 </article>
