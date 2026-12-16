@@ -341,26 +341,55 @@ class ExamFlowTest {
     }
 
     @Test
-    void aPracticeQuestionIsCorrectedOnItsOwnButNeverTheSubmissions() throws Exception {
+    void aPracticeQuestionIsCorrectedOnItsOwnThenLocked() throws Exception {
         String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
         String practice = gradedThenPractice(studentA1, exam);
+        String q = "/api/v1/practice/" + practice + "/questions/";
 
-        as(studentA1, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isOk())
+        answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"2\": \"A\"}").andExpect(status().isOk());
+        as(studentA1, post(q + "2/correction")).andExpect(status().isOk())
             .andExpect(jsonPath("$.no").value(2)).andExpect(jsonPath("$.correct").value("AB"))
             .andExpect(jsonPath("$.cancelled").value(false));
-        as(studentA1, get("/api/v1/practice/" + practice + "/questions/9/correction")).andExpect(status().isNotFound());
+        as(studentA1, post(q + "9/correction")).andExpect(status().isNotFound());
         // nobody else's attempt, and no staff route
-        as(studentA2, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isNotFound());
-        as(studentB, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isNotFound());
-        as(ownerA, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isForbidden());
+        as(studentA2, post(q + "2/correction")).andExpect(status().isNotFound());
+        as(studentB, post(q + "2/correction")).andExpect(status().isNotFound());
+        as(ownerA, post(q + "2/correction")).andExpect(status().isForbidden());
+
+        // the corrected question keeps its answer; the others still change
+        answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"1\": \"A\", \"2\": \"AB\"}")
+            .andExpect(jsonPath("$.answers.1").value("A")).andExpect(jsonPath("$.answers.2").value("A"))
+            .andExpect(jsonPath("$.correctedNos[0]").value(2));
+        as(studentA1, get("/api/v1/practice/" + practice + "/corrections"))
+            .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].correct").value("AB"));
 
         // on my mistakes (here 2 and 3), only the questions of the attempt
-        answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"1\": \"A\"}").andExpect(status().isOk());
-        as(studentA1, post("/api/v1/practice/" + practice + "/grade")).andExpect(status().isOk());
+        as(studentA1, post("/api/v1/practice/" + practice + "/grade")).andExpect(jsonPath("$.score").value(1));
+        as(studentA1, post(q + "3/correction")).andExpect(status().isConflict());   // graded
         String mistakes = id(as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")));
-        as(studentA1, get("/api/v1/practice/" + mistakes + "/questions/1/correction")).andExpect(status().isNotFound());
-        as(studentA1, get("/api/v1/practice/" + mistakes + "/questions/3/correction"))
+        as(studentA1, post("/api/v1/practice/" + mistakes + "/questions/1/correction")).andExpect(status().isNotFound());
+        as(studentA1, post("/api/v1/practice/" + mistakes + "/questions/3/correction"))
             .andExpect(jsonPath("$.correct").value("C"));
+    }
+
+    @Test
+    void anExamQuestionIsCorrectedOnceTheKeyIsOutAndThenLocked() throws Exception {
+        String hidden = publishedExam();   // no key published
+        as(studentA1, post("/api/v1/exams/" + hidden + "/submission/questions/1/correction")).andExpect(status().isConflict());
+
+        String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
+        String sub = "/api/v1/exams/" + exam + "/submission";
+        // the first click creates the copy
+        as(studentA1, post(sub + "/questions/1/correction")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.correct").value("A"));
+        answers(studentA1, sub + "/answers", "{\"1\": \"A\", \"2\": \"AB\"}")
+            .andExpect(jsonPath("$.answers.1").doesNotExist())   // blank when corrected: stays blank
+            .andExpect(jsonPath("$.answers.2").value("AB"));
+        as(studentA1, get(sub + "/corrections")).andExpect(jsonPath("$[0].no").value(1));
+        as(studentA2, get(sub + "/corrections")).andExpect(jsonPath("$.length()").value(0));
+
+        as(studentA1, post(sub + "/submit")).andExpect(jsonPath("$.score").value(1));
+        as(studentA1, post(sub + "/questions/2/correction")).andExpect(status().isConflict());   // sent
     }
 
     @Test

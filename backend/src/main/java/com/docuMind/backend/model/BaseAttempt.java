@@ -1,7 +1,9 @@
 package com.docuMind.backend.model;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -47,6 +49,12 @@ public abstract class BaseAttempt extends TenantOwned {
     @Column
     private Integer total;
 
+    // "Corriger" (D-69): the questions whose answer the student has seen before the end; their answers
+    // are frozen
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "corrected_nos", nullable = false)
+    private List<Integer> correctedNos = new ArrayList<>();
+
     @Column(nullable = false)
     private Instant startedAt;
 
@@ -74,6 +82,18 @@ public abstract class BaseAttempt extends TenantOwned {
     public Instant getStartedAt()           { return startedAt; }
     public Instant getGradedAt()            { return gradedAt; }
     public boolean isGraded()               { return status == AttemptStatus.GRADED; }
+    public List<Integer> getCorrectedNos()  { return correctedNos == null ? List.of() : correctedNos; }
+    public boolean isCorrected(int no)      { return getCorrectedNos().contains(no); }
+
+    // a new list each time, so Hibernate sees the change
+    public void markCorrected(int no) {
+        if (isCorrected(no))
+            return;
+        List<Integer> next = new ArrayList<>(getCorrectedNos());
+        next.add(no);
+        next.sort(null);
+        this.correctedNos = next;
+    }
 
     // whether this attempt is on question n: every question, except a practice attempt on my
     // mistakes (D-68), which grading, the report and the saved answers keep to its own questions

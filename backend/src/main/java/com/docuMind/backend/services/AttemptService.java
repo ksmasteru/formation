@@ -185,22 +185,65 @@ public class AttemptService {
         return AttemptView.of(grade(exam, attempt, practiceRepository::save));
     }
 
-    // "Corriger cette question" (D-69): the key of one question of an open practice attempt, so the
-    // student checks it before the end. Practice only (an official submission never sees the key before
-    // it is graded, rule 3), once the key is published (409 before); a question the attempt is not on is
-    // a 404. correct is null when the key has no answer for it
-    @Transactional(readOnly = true)
+    // ---- "Corriger" on a question card (D-69) ----
+
+    // the key of one question, before the end, in the exam as in practice: once the key is published
+    // (409 before: a results date keeps it back, D-64), while the attempt is IN_PROGRESS (409 after).
+    // The question is then marked corrected and its answer frozen (save keeps it). A question the key
+    // has no answer for comes back with correct null and stays open
+    @Transactional
+    public QuestionCorrection correctSubmissionQuestion(String examId, int questionNo) {
+        Exam exam = publishedExam(examId, true);
+        return correctQuestion(exam, submission(exam), questionNo, submissionRepository::save);
+    }
+
+    @Transactional
     public QuestionCorrection correctPracticeQuestion(String attemptId, int questionNo) {
         PracticeAttempt attempt = ownPractice(attemptId);
-        Exam exam = publishedExam(attempt.getExamId(), false);
+        return correctQuestion(publishedExam(attempt.getExamId(), true), attempt, questionNo, practiceRepository::save);
+    }
+
+    // the questions already corrected, with their key, to show them again when the attempt is reopened
+    @Transactional(readOnly = true)
+    public List<QuestionCorrection> submissionCorrections(String examId) {
+        Exam exam = publishedExam(examId, false);
+        return submissionRepository.findByExamIdAndStudentId(examId, currentUser.userId())
+            .map(s -> corrections(exam, s)).orElse(List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<QuestionCorrection> practiceCorrections(String attemptId) {
+        PracticeAttempt attempt = ownPractice(attemptId);
+        return corrections(publishedExam(attempt.getExamId(), false), attempt);
+    }
+
+    private <T extends BaseAttempt> QuestionCorrection correctQuestion(Exam exam, T attempt, int questionNo,
+                                                                       java.util.function.Function<T, T> saver) {
         if (!exam.isKeyPublished())
             throw new ConflictException("Le corrigé n'est pas encore publié : la correction sera possible ensuite.");
+        if (attempt.getStatus() != AttemptStatus.IN_PROGRESS)
+            throw new ConflictException("Cette copie est déjà envoyée : son rapport montre les bonnes réponses.");
         boolean exists = questionRepository.findByExamIdOrderByQuestionNo(exam.getId()).stream()
             .anyMatch(q -> q.getQuestionNo() == questionNo);
         if (!exists || !attempt.covers(questionNo))
-            throw new NotFoundException("Cette question n'existe pas dans cet entraînement.");
-        return answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()).stream()
-            .filter(k -> k.getQuestionNo() == questionNo).findFirst()
+            throw new NotFoundException("Cette question n'existe pas dans cette copie.");
+        QuestionCorrection c = correction(answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()), questionNo);
+        if (c.correct() != null || c.cancelled()) {
+            attempt.markCorrected(questionNo);
+            saver.apply(attempt);
+        }
+        return c;
+    }
+
+    private List<QuestionCorrection> corrections(Exam exam, BaseAttempt attempt) {
+        if (attempt.getCorrectedNos().isEmpty() || !exam.isKeyPublished())
+            return List.of();
+        List<AnswerKey> key = answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId());
+        return attempt.getCorrectedNos().stream().map(no -> correction(key, no)).toList();
+    }
+
+    private static QuestionCorrection correction(List<AnswerKey> key, int questionNo) {
+        return key.stream().filter(k -> k.getQuestionNo() == questionNo).findFirst()
             .map(k -> new QuestionCorrection(questionNo, k.isCancelled() ? null : k.getCorrectOptions(), k.isCancelled()))
             .orElse(new QuestionCorrection(questionNo, null, false));
     }
@@ -347,8 +390,14 @@ public class AttemptService {
         if (attempt.getStatus() == AttemptStatus.SUBMITTED)
             throw new ConflictException("Copie envoyée : les réponses ne peuvent plus changer.");
         // an answer to a question the attempt is not on (D-68) is a 400, like one to no question at all
-        attempt.setAnswers(AnswerNormaliser.normaliseAll(answers, questionRepository.findByExamIdOrderByQuestionNo(attempt.getExamId())
+        Map<String, String> next = new HashMap<>(AnswerNormaliser.normaliseAll(answers, questionRepository.findByExamIdOrderByQuestionNo(attempt.getExamId())
             .stream().filter(q -> attempt.covers(q.getQuestionNo())).toList()));
+        // a corrected question keeps the answer it had when its key was shown (D-69)
+        for (int no : attempt.getCorrectedNos()) {
+            String kept = attempt.getAnswers().get(String.valueOf(no));
+            if (kept == null) next.remove(String.valueOf(no)); else next.put(String.valueOf(no), kept);
+        }
+        attempt.setAnswers(next);
         return saver.apply(attempt);
     }
 

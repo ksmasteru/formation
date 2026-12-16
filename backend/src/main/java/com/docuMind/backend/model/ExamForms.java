@@ -51,11 +51,11 @@ public final class ExamForms {
     // questionNos: the questions of a practice attempt on my mistakes (D-68), null = the whole exam
     public record AttemptView(String id, AttemptStatus status, Map<String, String> answers, Integer score,
                               Integer total, Instant startedAt, Instant gradedAt, Instant submittedAt,
-                              List<Integer> questionNos) {
+                              List<Integer> questionNos, List<Integer> correctedNos) {
         public static AttemptView of(BaseAttempt a) {
             return new AttemptView(a.getId(), a.getStatus(), a.getAnswers(), a.getScore(), a.getTotal(),
                 a.getStartedAt(), a.getGradedAt(), a instanceof Submission s ? s.getSubmittedAt() : null,
-                a instanceof PracticeAttempt p ? p.getQuestionNos() : null);
+                a instanceof PracticeAttempt p ? p.getQuestionNos() : null, a.getCorrectedNos());
         }
     }
 

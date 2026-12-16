@@ -124,11 +124,27 @@ public class AttemptController {
         return attemptService.savePractice(attemptId, body.answers());
     }
 
-    // GET /api/v1/practice/{attemptId}/questions/{no}/correction: "Corriger cette question" (D-69), the
-    // correct options of one question of a practice attempt (409 until the key is published)
-    @GetMapping("/practice/{attemptId}/questions/{no}/correction")
+    // POST …/questions/{no}/correction: "Corriger" on a question card (D-69), the key of that question,
+    // which then can no longer change (409 until the key is published, or once the copy is sent)
+    @PostMapping("/exams/{id}/submission/questions/{no}/correction")
+    public QuestionCorrection correctSubmissionQuestion(@PathVariable String id, @PathVariable int no) {
+        return attemptService.correctSubmissionQuestion(id, no);
+    }
+
+    @PostMapping("/practice/{attemptId}/questions/{no}/correction")
     public QuestionCorrection correctPracticeQuestion(@PathVariable String attemptId, @PathVariable int no) {
         return attemptService.correctPracticeQuestion(attemptId, no);
+    }
+
+    // GET …/corrections: the questions already corrected, with their key
+    @GetMapping("/exams/{id}/submission/corrections")
+    public List<QuestionCorrection> submissionCorrections(@PathVariable String id) {
+        return attemptService.submissionCorrections(id);
+    }
+
+    @GetMapping("/practice/{attemptId}/corrections")
+    public List<QuestionCorrection> practiceCorrections(@PathVariable String attemptId) {
+        return attemptService.practiceCorrections(attemptId);
     }
 
     @PostMapping("/practice/{attemptId}/grade")

@@ -57,7 +57,7 @@ The code says `tenant` and `Exam`.
 | Download own graded report as a PDF (made by the app, D-67) | | | | ✓ |
 | Take an exam (submission), practice | | | | ✓ |
 | See practice attempts | | | | own only |
-| See the answer key | | ✓ (always) | ✓ (always) | once own submission is GRADED (in the report) |
+| See the answer key | | ✓ (always) | ✓ (always) | once own submission is GRADED (in the report); one question at a time once it is published ("Corriger", D-69) |
 | Open an exam's PDFs (the test PDF, a highlighted answer PDF) | | ✓ | ✓ | never (D-51) |
 
 ### 2.1 Accounts and onboarding
@@ -95,7 +95,8 @@ The code says `tenant` and `Exam`.
    question cards (ticks, unticks, marks a question cancelled) and publishes it, as a step of its
    own after the exam, so they choose when students can be graded. A student sees the key **only
    once it is published AND their own submission is GRADED** (otherwise they could copy the key
-   into their official submission), in their report.
+   into their official submission), in their report. **Revised by D-69**: once the key is published,
+   "Corriger" shows one question's answer during the exam, and that question is then locked.
 4. A sent submission is **graded** at once if the key is published, else as soon as the trainer
    publishes it (D-57); the student then sees the **report**: the score, then every question with the
    student's choices and the correct ones, marked right, wrong, blank or cancelled (a filter shows the
@@ -107,7 +108,7 @@ The code says `tenant` and `Exam`.
    exams at random (not the one just practised when there is a choice). **"S'entraîner sur mes
    erreurs"** gives an attempt on only the questions wrong or blank in their latest correction (D-68).
    Before grading, a **"Corriger"** button on each question card shows that question's answer and
-   locks it (D-69). Never on the official submission (rule 3).
+   locks it (D-69), as in the exam.
    Only the student sees their practice attempts; the trainer never does, and they never count in the
    trainer's figures.
 6. Grading is all-or-nothing. A question is correct only if the selected options exactly match the key.
@@ -719,13 +720,17 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   is "Continuer sur mes erreurs".
 
 ### 2026-12-16 — correcting one question at a time (owner's request)
-- D-69. **"Corriger" on each question card of a practice attempt**, at the top right: it shows that
-  question's correct options and its outcome (juste, fausse, sans réponse, annulée) on the card, as
-  in the report, and **locks the question** (its answer can no longer change, so the attempt's score
-  stays an honest one). When the key has no answer for it, the card says "Pas de réponse au corrigé"
-  and stays open. `GET /api/v1/practice/{attemptId}/questions/{no}/correction` → `{no, correct,
-  cancelled}`: the student's own attempt, a question it is on (404 else, so on my mistakes only those),
-  409 before the key is published. **Practice only**: the official submission never has it, since a
-  student sees the key only once their own submission is graded (rule 3), and practice opens only
-  then. The lock is kept in the browser (localStorage, per attempt), not on the server: practice is
-  the student's own and never counts in the trainer's figures (rule 5), so no new column.
+- D-69. **"Corriger" on each question card, in the exam and in practice**, at the top right: it
+  shows that question's correct options and its outcome (juste, fausse, sans réponse, annulée) on the
+  card, as in the report, and **locks the question**: the server keeps the answer it had then
+  (`corrected_nos` on `submission` and `practice_attempt`, V12; a later save keeps it whatever it
+  sends), so the score stays an honest one, the official one included. When the key has no answer
+  for it, the card says "Pas de réponse au corrigé" and stays open. Only **once the key is
+  published** and while the copy is not sent: a results date (D-64) still keeps the key back until
+  then. `POST /api/v1/exams/{id}/submission/questions/{no}/correction` and
+  `POST /api/v1/practice/{attemptId}/questions/{no}/correction` → `{no, correct, cancelled}` (the
+  first one creates the copy if needed; 404 for a question the attempt is not on, 409 before the key
+  is published or once the copy is sent); `GET …/submission/corrections`, `GET
+  /api/v1/practice/{attemptId}/corrections` give them back when the page is reopened. **Revises rule
+  3** (the owner's choice): a student who has not sent their copy can see a question's answer when
+  the key is out, at the price of that question's answer being frozen.
