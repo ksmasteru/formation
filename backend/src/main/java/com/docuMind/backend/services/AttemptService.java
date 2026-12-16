@@ -23,6 +23,7 @@ import com.docuMind.backend.model.PracticeAttempt;
 import com.docuMind.backend.model.ResultForms.ExamProgress;
 import com.docuMind.backend.model.ResultForms.Outcome;
 import com.docuMind.backend.model.ResultForms.Progress;
+import com.docuMind.backend.model.ResultForms.QuestionCorrection;
 import com.docuMind.backend.model.ResultForms.RandomPractice;
 import com.docuMind.backend.model.ResultForms.Report;
 import com.docuMind.backend.model.ResultForms.ReportRow;
@@ -182,6 +183,26 @@ public class AttemptService {
         PracticeAttempt attempt = ownPractice(attemptId);
         Exam exam = publishedExam(attempt.getExamId(), true);
         return AttemptView.of(grade(exam, attempt, practiceRepository::save));
+    }
+
+    // "Corriger cette question" (D-69): the key of one question of an open practice attempt, so the
+    // student checks it before the end. Practice only (an official submission never sees the key before
+    // it is graded, rule 3), once the key is published (409 before); a question the attempt is not on is
+    // a 404. correct is null when the key has no answer for it
+    @Transactional(readOnly = true)
+    public QuestionCorrection correctPracticeQuestion(String attemptId, int questionNo) {
+        PracticeAttempt attempt = ownPractice(attemptId);
+        Exam exam = publishedExam(attempt.getExamId(), false);
+        if (!exam.isKeyPublished())
+            throw new ConflictException("Le corrigé n'est pas encore publié : la correction sera possible ensuite.");
+        boolean exists = questionRepository.findByExamIdOrderByQuestionNo(exam.getId()).stream()
+            .anyMatch(q -> q.getQuestionNo() == questionNo);
+        if (!exists || !attempt.covers(questionNo))
+            throw new NotFoundException("Cette question n'existe pas dans cet entraînement.");
+        return answerKeyRepository.findByExamIdOrderByQuestionNo(exam.getId()).stream()
+            .filter(k -> k.getQuestionNo() == questionNo).findFirst()
+            .map(k -> new QuestionCorrection(questionNo, k.isCancelled() ? null : k.getCorrectOptions(), k.isCancelled()))
+            .orElse(new QuestionCorrection(questionNo, null, false));
     }
 
     // ---- reports and progress (D-43, rule 12) ----

@@ -2,10 +2,11 @@
 // practice attempt (/entrainement/:examId/:attemptId). One card per question, every change autosaved,
 // a sticky progress bar and a question navigator. At the end of the exam, "Envoyer mes réponses"
 // (D-57): the copy is frozen, the trainer sees it, and it is graded with the key (at once if it is
-// published). A practice attempt ends with "Me corriger". No PDF: students answer in the app (D-51). A graded attempt opens its report.
+// published). A practice attempt ends with "Me corriger"; before that, each question can be corrected on
+// its own ("Corriger", D-69: its answer shown, the question then locked). No PDF: students answer in the app (D-51). A graded attempt opens its report.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { CircleCheck, Grid3x3, LoaderCircle, Send, TriangleAlert } from "lucide-react";
+import { CircleCheck, Eye, Grid3x3, LoaderCircle, Send, TriangleAlert } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
 import { ErrorBanner, ListSkeleton } from "../components/page";
@@ -30,6 +31,11 @@ export default function AttemptPage({ practice = false }) {
     const [error, setError] = useState(null);
     const [grading, setGrading] = useState(false);
     const [navOpen, setNavOpen] = useState(false);
+    // practice (D-69): the questions corrected one by one, { no: { correct, cancelled } }, kept for the
+    // attempt in this browser so a reload doesn't unlock them; checking: the question being corrected
+    const correctionsKey = practice ? `practice-corrections:${attemptId}` : null;
+    const [corrections, setCorrections] = useState(() => readCorrections(correctionsKey));
+    const [checking, setChecking] = useState(null);
 
     const reportPath = practice ? `/entrainement/${examId}/${attemptId}/rapport` : `/examens/${examId}/rapport`;
 
@@ -57,7 +63,7 @@ export default function AttemptPage({ practice = false }) {
     const autosave = useAutosave(save);
 
     const change = (no, letters) => {
-        if (sentAt) return;
+        if (sentAt || corrections[no]?.correct != null || corrections[no]?.cancelled) return;
         const next = { ...answers };
         if (letters) next[no] = letters; else delete next[no];
         setAnswers(next);
@@ -80,6 +86,21 @@ export default function AttemptPage({ practice = false }) {
         } catch (err) {
             setError(serverMessage(err, "La correction n'a pas pu être faite."));
             setGrading(false);
+        }
+    };
+
+    // "Corriger": the key of this one question; a corrected question can no longer change
+    const correctOne = async (no) => {
+        setChecking(no);
+        try {
+            const { data } = await apiClient.get(`/api/v1/practice/${attemptId}/questions/${no}/correction`);
+            const next = { ...corrections, [no]: { correct: data.correct, cancelled: data.cancelled } };
+            setCorrections(next);
+            try { localStorage.setItem(correctionsKey, JSON.stringify(next)); } catch { /* private mode: kept for this visit only */ }
+        } catch (err) {
+            setError(serverMessage(err, "La correction de cette question n'a pas pu être faite."));
+        } finally {
+            setChecking(null);
         }
     };
 
@@ -144,10 +165,24 @@ export default function AttemptPage({ practice = false }) {
                     </div>
 
                     <div className="mt-4 space-y-4">
-                        {questions.map((q) => (
-                            <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={answers[q.no] ?? ""} disabled={Boolean(sentAt)}
-                                onChange={(letters) => change(String(q.no), letters)} />
-                        ))}
+                        {questions.map((q) => {
+                            const value = answers[q.no] ?? "";
+                            const c = corrections[q.no];
+                            if (c && (c.correct != null || c.cancelled))
+                                return <QuestionCard key={q.no} id={`q${q.no}`} mode="report" question={q} value={value}
+                                    correct={c.correct ?? ""} cancelled={c.cancelled} outcome={outcomeOf(value, c)} />;
+                            const action = !practice || !exam.keyPublished ? null : c ? (
+                                <span className="text-xs text-muted-foreground">Pas de réponse au corrigé</span>
+                            ) : (
+                                <Button variant="outline" size="xs" onClick={() => correctOne(q.no)} disabled={checking === q.no}
+                                    aria-label={`Corriger la question ${q.no}`}>
+                                    {checking === q.no ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                                    Corriger
+                                </Button>
+                            );
+                            return <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={value} disabled={Boolean(sentAt)}
+                                onChange={(letters) => change(String(q.no), letters)} action={action} />;
+                        })}
                     </div>
 
                     {/* the end of the exam: send it (the official submission) */}
@@ -206,6 +241,18 @@ export default function AttemptPage({ practice = false }) {
             )}
         </Layout>
     );
+}
+
+function readCorrections(key) {
+    if (!key) return {};
+    try { return JSON.parse(localStorage.getItem(key)) ?? {}; } catch { return {}; }
+}
+
+// as the report grades it (rule 6): all or nothing, blank, or cancelled
+function outcomeOf(given, { correct, cancelled }) {
+    if (cancelled) return "CANCELLED";
+    if (!given) return "BLANK";
+    return given.split("").sort().join("") === correct ? "RIGHT" : "WRONG";
 }
 
 function SaveState({ state }) {

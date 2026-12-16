@@ -12,8 +12,9 @@ import { blobUrl, letter, percent, scoreText, toggleLetter } from "@/lib/exams";
 
 // ---- a question ----
 
-// mode "answer": checkboxes; "key": ticking the correct options; "report": given vs correct, read-only
-export function QuestionCard({ question, value = "", onChange, disabled, mode = "answer", correct, outcome, cancelled, id }) {
+// mode "answer": checkboxes; "key": ticking the correct options; "report": given vs correct, read-only.
+// action: a control at the top right of the card (practice: "Corriger cette question", D-69)
+export function QuestionCard({ question, value = "", onChange, disabled, mode = "answer", correct, outcome, cancelled, id, action }) {
     const report = mode === "report";
     return (
         <article id={id} className={cn("scroll-mt-28 rounded-lg border bg-card p-4", outcomeBorder(outcome), cancelled && "opacity-70")}>
@@ -23,8 +24,11 @@ export function QuestionCard({ question, value = "", onChange, disabled, mode = 
                     {question.sourceNo != null && question.sourceNo !== question.no && <span> · n° {question.sourceNo} du sujet</span>}
                     {question.topic && <span> · {question.topic}</span>}
                 </p>
-                {report && <OutcomeBadge outcome={outcome} />}
-                {mode === "key" && cancelled && <span className="text-xs font-medium text-warn">Annulée</span>}
+                <span className="flex shrink-0 items-center gap-2">
+                    {report && <OutcomeBadge outcome={outcome} />}
+                    {mode === "key" && cancelled && <span className="text-xs font-medium text-warn">Annulée</span>}
+                    {action}
+                </span>
             </header>
             {question.context && (
                 <p className="mt-2 whitespace-pre-line rounded-md bg-foreground/[0.04] px-3 py-2 text-sm text-muted-foreground">{question.context}</p>

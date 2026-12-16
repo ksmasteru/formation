@@ -106,6 +106,8 @@ The code says `tenant` and `Exam`.
    The student picks the exam to practise, or taps **"Au hasard"**: the app picks one of their graded
    exams at random (not the one just practised when there is a choice). **"S'entraîner sur mes
    erreurs"** gives an attempt on only the questions wrong or blank in their latest correction (D-68).
+   Before grading, a **"Corriger"** button on each question card shows that question's answer and
+   locks it (D-69). Never on the official submission (rule 3).
    Only the student sees their practice attempts; the trainer never does, and they never count in the
    trainer's figures.
 6. Grading is all-or-nothing. A question is correct only if the selected options exactly match the key.
@@ -715,3 +717,15 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   trend count whole-test attempts only (a 1/1 on one question is not comparable); "dernier" is
   the latest of either kind, labelled "(mes erreurs)". After such a session, its report's button
   is "Continuer sur mes erreurs".
+
+### 2026-12-16 — correcting one question at a time (owner's request)
+- D-69. **"Corriger" on each question card of a practice attempt**, at the top right: it shows that
+  question's correct options and its outcome (juste, fausse, sans réponse, annulée) on the card, as
+  in the report, and **locks the question** (its answer can no longer change, so the attempt's score
+  stays an honest one). When the key has no answer for it, the card says "Pas de réponse au corrigé"
+  and stays open. `GET /api/v1/practice/{attemptId}/questions/{no}/correction` → `{no, correct,
+  cancelled}`: the student's own attempt, a question it is on (404 else, so on my mistakes only those),
+  409 before the key is published. **Practice only**: the official submission never has it, since a
+  student sees the key only once their own submission is graded (rule 3), and practice opens only
+  then. The lock is kept in the browser (localStorage, per attempt), not on the server: practice is
+  the student's own and never counts in the trainer's figures (rule 5), so no new column.

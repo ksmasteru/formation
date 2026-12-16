@@ -20,6 +20,10 @@ public final class ResultForms {
     public record ReportRow(int no, Integer sourceNo, String context, String stem, List<String> options, String topic,
                             String given, String correct, Outcome outcome) {}
 
+    // one question corrected on its own during practice (D-69): its correct letters, null when the key
+    // has no answer for it
+    public record QuestionCorrection(int no, String correct, boolean cancelled) {}
+
     public record Report(String examId, String title, String studentName, AttemptView attempt,
                          int right, int wrong, int blank, int cancelled, List<ReportRow> rows) {}
 

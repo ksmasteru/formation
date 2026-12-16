@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.docuMind.backend.model.ExamForms.AnswersInput;
 import com.docuMind.backend.model.ExamForms.AttemptView;
 import com.docuMind.backend.model.ResultForms.Progress;
+import com.docuMind.backend.model.ResultForms.QuestionCorrection;
 import com.docuMind.backend.model.ResultForms.RandomPractice;
 import com.docuMind.backend.model.ResultForms.Report;
 import com.docuMind.backend.services.AttemptService;
@@ -121,6 +122,13 @@ public class AttemptController {
     @PutMapping("/practice/{attemptId}/answers")
     public AttemptView savePractice(@PathVariable String attemptId, @Valid @RequestBody AnswersInput body) {
         return attemptService.savePractice(attemptId, body.answers());
+    }
+
+    // GET /api/v1/practice/{attemptId}/questions/{no}/correction: "Corriger cette question" (D-69), the
+    // correct options of one question of a practice attempt (409 until the key is published)
+    @GetMapping("/practice/{attemptId}/questions/{no}/correction")
+    public QuestionCorrection correctPracticeQuestion(@PathVariable String attemptId, @PathVariable int no) {
+        return attemptService.correctPracticeQuestion(attemptId, no);
     }
 
     @PostMapping("/practice/{attemptId}/grade")

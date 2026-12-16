@@ -341,6 +341,29 @@ class ExamFlowTest {
     }
 
     @Test
+    void aPracticeQuestionIsCorrectedOnItsOwnButNeverTheSubmissions() throws Exception {
+        String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
+        String practice = gradedThenPractice(studentA1, exam);
+
+        as(studentA1, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.no").value(2)).andExpect(jsonPath("$.correct").value("AB"))
+            .andExpect(jsonPath("$.cancelled").value(false));
+        as(studentA1, get("/api/v1/practice/" + practice + "/questions/9/correction")).andExpect(status().isNotFound());
+        // nobody else's attempt, and no staff route
+        as(studentA2, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isNotFound());
+        as(studentB, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isNotFound());
+        as(ownerA, get("/api/v1/practice/" + practice + "/questions/2/correction")).andExpect(status().isForbidden());
+
+        // on my mistakes (here 2 and 3), only the questions of the attempt
+        answers(studentA1, "/api/v1/practice/" + practice + "/answers", "{\"1\": \"A\"}").andExpect(status().isOk());
+        as(studentA1, post("/api/v1/practice/" + practice + "/grade")).andExpect(status().isOk());
+        String mistakes = id(as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")));
+        as(studentA1, get("/api/v1/practice/" + mistakes + "/questions/1/correction")).andExpect(status().isNotFound());
+        as(studentA1, get("/api/v1/practice/" + mistakes + "/questions/3/correction"))
+            .andExpect(jsonPath("$.correct").value("C"));
+    }
+
+    @Test
     void practiceOnMyMistakesKeepsToTheQuestionsWrongOrBlankInTheLatestGradedAttempt() throws Exception {
         String exam = publishedExamWithPublishedKey();   // 1: A, 2: AB, 3: C
         as(studentA1, post("/api/v1/exams/" + exam + "/practice/mistakes")).andExpect(status().isConflict());   // not graded
