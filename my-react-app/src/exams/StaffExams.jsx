@@ -2,7 +2,8 @@
 // one file, a PDF or a Word file (D-53), ideally in the standard format with its RÉPONSES section (D-48),
 // in a branch and, for the questions the file doesn't label, a theme: every question lands in the
 // question bank in its branch and theme. Or from photos of the pages (D-70): the test is created, then
-// its page sends the photos until "Terminer"; the AI reads them and proposes the answers. From here too: the bank, and a test generated from it. The
+// its page sends the photos until "Terminer"; the AI reads them and proposes the answers. No title here:
+// it is given last, when publishing (D-72). From here too: the bank, and a test generated from it. The
 // tests themselves (drafts to check, published ones) are in the "Tests" tab.
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -19,7 +20,6 @@ export default function StaffExams() {
     const navigate = useNavigate();
     const { themes } = useThemes();
     const [error, setError] = useState(null);
-    const [title, setTitle] = useState("");
     const [branch, setBranch] = useState("COMMUN");
     const [theme, setTheme] = useState("");
     const [file, setFile] = useState(null);
@@ -35,7 +35,7 @@ export default function StaffExams() {
         setError(null);
         if (source === "photos") {
             try {
-                const { data } = await apiClient.post("/api/v1/exams/photos", { title: title.trim(), branch, theme: theme.trim() || null });
+                const { data } = await apiClient.post("/api/v1/exams/photos", { branch, theme: theme.trim() || null });
                 navigate(`/tests/${data.id}`);
             } catch (e) {
                 setError(serverMessage(e, "Le test n'a pas pu être créé."));
@@ -44,7 +44,6 @@ export default function StaffExams() {
             return;
         }
         const form = new FormData();
-        form.append("title", title.trim());
         form.append("branch", branch);
         if (theme.trim()) form.append("theme", theme.trim());
         form.append("file", file);
@@ -60,7 +59,7 @@ export default function StaffExams() {
     return (
         <Layout active="tests" wide>
             <PageHeader title="Importer des tests"
-                subtitle="Un test en PDF ou en Word avec sa section RÉPONSES, ou des photos de ses pages : chaque question rejoint la banque de questions, dans sa branche et son thème. Vous la vérifiez ensuite avant de publier." />
+                subtitle="Un test en PDF ou en Word avec sa section RÉPONSES, ou des photos de ses pages : chaque question rejoint la banque de questions, dans sa branche et son thème. Vous vérifiez ensuite les réponses, puis vous donnez son titre au test en le publiant." />
             <form onSubmit={create} className="mt-6 space-y-4 rounded-lg border bg-card p-4">
                 <div className="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Source du test">
                     {[["file", "Fichier PDF ou Word", FileText], ["photos", "Photos du sujet", Camera]].map(([value, label, Icon]) => (
@@ -70,11 +69,6 @@ export default function StaffExams() {
                         </button>
                     ))}
                 </div>
-                <label className="block text-sm">
-                    <span className="text-muted-foreground">Titre</span>
-                    <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="Concours blanc n°3"
-                        className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-                </label>
                 <div>
                     <BranchThemeFields branch={branch} onBranch={setBranch} theme={theme} onTheme={setTheme} themes={themes} />
                     <p className="mt-1.5 text-xs text-muted-foreground">
@@ -90,7 +84,7 @@ export default function StaffExams() {
                             vous vérifiez chaque question et chaque réponse avant de publier.
                         </p>
                         <div className="flex justify-end">
-                            <Button type="submit" disabled={!title.trim() || sending}>
+                            <Button type="submit" disabled={sending}>
                                 {sending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Camera aria-hidden="true" />}Créer et ajouter les photos
                             </Button>
                         </div>
@@ -103,7 +97,7 @@ export default function StaffExams() {
                     <Button type="button" variant="outline" onClick={() => pdfInput.current?.click()}><FileUp aria-hidden="true" />Importer un PDF</Button>
                     <Button type="button" variant="outline" onClick={() => wordInput.current?.click()}><FileText aria-hidden="true" />Importer un Word</Button>
                     <span className="text-sm text-muted-foreground">{file ? <>Fichier : <span className="font-medium text-foreground">{file.name}</span></> : "Aucun fichier choisi"}</span>
-                    <Button type="submit" className="ml-auto" disabled={!title.trim() || !file || sending}>
+                    <Button type="submit" className="ml-auto" disabled={!file || sending}>
                         {sending && <LoaderCircle className="animate-spin" aria-hidden="true" />}Créer le test
                     </Button>
                 </div>

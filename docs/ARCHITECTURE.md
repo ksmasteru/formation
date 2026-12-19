@@ -61,7 +61,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 | `GET /api/v1/bank/platform/{branch}?q=&page=&size=` | OWNER, ASSISTANT | the platform's bank (D-66), a branch's questions not already in the formation's own bank, with the answer the formation gave them, else the platform's; `generate` takes `picks [{themeId, count}]` and `platformPicks [{branch, count}]`, or `mixed {branches: [{branch, themeIds, platform, count}]}` (a count per branch) |
 | `POST /api/v1/exams/photos`, `POST`/`GET`/`DELETE /api/v1/exams/{id}/photos[/{page}]`, `POST …/photos/finish` | OWNER, ASSISTANT | a test from photos: collected until "Terminer", then read and its answers proposed (D-70) |
 | `POST /api/v1/exams/{id}/classify` | OWNER, ASSISTANT | a whole test's questions put in a branch and their themes (D-65) |
-| `POST /api/v1/exams/{id}/publish`, `PUT /api/v1/exams/{id}/results` | OWNER, ASSISTANT | when the results go out: now or at a date (D-64); `ResultsReleaseJob` releases them every minute |
+| `POST /api/v1/exams/{id}/publish`, `PUT /api/v1/exams/{id}/results` | OWNER, ASSISTANT | publishing takes the test's title, given last (D-72: until then, its file's name); when the results go out: now or at a date (D-64); `ResultsReleaseJob` releases them every minute |
 | `GET /api/v1/notifications`, `…/unread`, `POST …/{id}/read`, `POST …/read-all` | members of a formation | the caller's own notifications (D-60) |
 | `GET/POST /api/v1/announcements`, `DELETE /api/v1/announcements/{id}` | members (write, delete: OWNER, ASSISTANT) | announcements to the formation, told through the bell (D-63) |
 | `POST /api/v1/ask` | OWNER, ASSISTANT, rate-limited (hidden from students, D-55) | `{question, fileId?}` → an answer from the course documents |
@@ -161,9 +161,9 @@ made by `ReportPdfWriter` on the server, D-67), `PracticePage` (/entrainement, "
 `ProgressPage` (/progression). Trainer and assistants: `Students` (/etudiants) and `StudentPage` (/etudiants/:id: a
 student's tests and copies), `ReviewTests` (/resultats, the "Tests" tab: the published tests, then
 `ExamResults` /resultats/:id and a copy /resultats/:id/:studentId; the drafts to check on top), `StaffExams`
-(/tests, "Importer des tests": upload only, with a branch and a theme; a file or photos, `PhotoExam` collecting them, D-70), `QuestionBank` (/tests/banque),
+(/tests, "Importer des tests": upload only, with a branch and a theme, no title (D-72); a file or photos, `PhotoExam` collecting them, D-70), `QuestionBank` (/tests/banque),
 `GenerateTest` (/tests/generer), `ExamEditor`
-(/tests/:id: each question with its ticked answer next to the PDF, "J'ai vérifié" before publishing), `ExamResults` (/tests/:id/resultats), `Dashboard`
+(/tests/:id: the answers as a list with "Réviser les réponses", each question with its ticked answer next to the PDF, "J'ai vérifié" before publishing), `ExamResults` (/tests/:id/resultats), `Dashboard`
 (/tableau-de-bord). PDFs are shown with react-pdf (`PdfPages`), fetched with the bearer token.
 
 ## 4. FastAPI (`analysis-service/`)

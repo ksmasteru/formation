@@ -1,6 +1,7 @@
 package com.docuMind.backend.services;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -48,14 +49,14 @@ public class ExamImageService {
         this.currentUser = currentUser;
     }
 
-    // a new test waiting for its photos; branch and theme as for a file (D-65)
+    // a new test waiting for its photos; branch and theme as for a file (D-65). No title: the time it was
+    // created stands in until "Publier le test" asks for the real one (D-72)
     @Transactional
     public ExamDetail create(String title, Branch branch, String themeName) {
-        if (title == null || title.isBlank())
-            throw new IllegalArgumentException("Le titre du test est obligatoire.");
+        String name = title == null || title.isBlank() ? ExamService.photosTitle(Instant.now()) : ExamService.checkedTitle(title);
         if (themeName != null && !themeName.isBlank() && branch == null)
             throw new IllegalArgumentException("Choisissez la branche du thème : Commun ou Spécialité.");
-        Exam exam = new Exam(currentUser.tenantId(), title.strip(), null, ExamStatus.COLLECTING, currentUser.userId());
+        Exam exam = new Exam(currentUser.tenantId(), name, null, ExamStatus.COLLECTING, currentUser.userId());
         exam.setBranch(branch);
         if (themeName != null && !themeName.isBlank()) {
             Theme theme = themeService.findOrCreate(branch, themeName);

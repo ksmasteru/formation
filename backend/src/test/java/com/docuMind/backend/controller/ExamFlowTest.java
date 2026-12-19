@@ -714,9 +714,8 @@ class ExamFlowTest {
     void anExamStartsFromAPdf() throws Exception {
         as(ownerA, multipart("/api/v1/exams").file(new MockMultipartFile("file", "qcm.txt", "text/plain", "Q1".getBytes()))
             .param("title", "Test")).andExpect(status().isBadRequest());
-        as(ownerA, multipart("/api/v1/exams").file(pdf("qcm.pdf")).param("title", "  ")).andExpect(status().isBadRequest());
         as(ownerA, multipart("/api/v1/exams").param("title", "Sans fichier")).andExpect(status().isBadRequest());
-        as(ownerA, multipart("/api/v1/exams").file(pdf("qcm.pdf"))).andExpect(status().isBadRequest());
+        as(ownerA, multipart("/api/v1/exams").file(pdf("qcm.pdf")).param("title", "a".repeat(201))).andExpect(status().isBadRequest());
         assertThat(count("select count(*) from exam where tenant_id = ?", tenantA)).isZero();
 
         // these tests' PDFs have almost no text: the reading fails, and the questions are entered by hand
@@ -727,6 +726,34 @@ class ExamFlowTest {
         as(ownerA, post("/api/v1/exams/" + exam + "/publish")).andExpect(status().isConflict());   // no question
         as(ownerA, put("/api/v1/exams/" + exam + "/questions").contentType(MediaType.APPLICATION_JSON).content(QUESTIONS))
             .andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.extractionError").value(nullValue()));
+    }
+
+    @Test
+    void theTitleIsGivenLastWhenPublishing() throws Exception {
+        // no title at upload (D-72): the file's name stands in
+        String exam = id(as(ownerA, multipart("/api/v1/exams").file(pdf("Concours_blanc 3.pdf")).param("title", "  "))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.title").value("Concours blanc 3")));
+        String untitled = id(as(ownerA, multipart("/api/v1/exams").file(pdf("qcm.pdf"))).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.title").value("qcm")));
+        waitForReading(exam);
+        waitForReading(untitled);
+        as(ownerA, put("/api/v1/exams/" + exam + "/questions").contentType(MediaType.APPLICATION_JSON).content(QUESTIONS))
+            .andExpect(status().isOk());
+
+        // "Publier le test" names it; a blank or too long title is refused, and nothing is published
+        publish(ownerA, exam, "{\"title\": \"   \"}").andExpect(status().isBadRequest());
+        publish(ownerA, exam, "{\"title\": \"" + "a".repeat(201) + "\"}").andExpect(status().isBadRequest());
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"));
+        publish(ownerA, exam, "{\"title\": \" Concours blanc n°3 \"}").andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("PUBLISHED")).andExpect(jsonPath("$.title").value("Concours blanc n°3"));
+        as(studentA1, get("/api/v1/exams")).andExpect(jsonPath("$[0].title").value("Concours blanc n°3"));
+        // once published, publishing again changes nothing, the title included
+        publish(ownerA, exam, "{\"title\": \"Autre titre\"}").andExpect(status().isOk())
+            .andExpect(jsonPath("$.title").value("Concours blanc n°3"));
+    }
+
+    ResultActions publish(Member who, String exam, String body) throws Exception {
+        return as(who, post("/api/v1/exams/" + exam + "/publish").contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     @Test
@@ -1359,9 +1386,11 @@ class ExamFlowTest {
                 {"answers": [{"no": 1, "letters": ["C", "A"], "explanation": "Parce que."},
                              {"no": 2, "letters": ["B"], "explanation": "Évident."}]}"""));
 
+        // no title (D-72): named after when it was created, until "Publier le test"
         String exam = id(as(ownerA, post("/api/v1/exams/photos").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"title\": \"Concours photographié\", \"branch\": \"COMMUN\"}"))
+            .content("{\"branch\": \"COMMUN\"}"))
             .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("COLLECTING"))
+            .andExpect(jsonPath("$.title").value(org.hamcrest.Matchers.startsWith("Photos du ")))
             .andExpect(jsonPath("$.testFile").value("IMAGES")).andExpect(jsonPath("$.images").value(0)));
         // students and other formations see nothing; "Terminer" needs a photo
         as(studentA1, post("/api/v1/exams/" + exam + "/photos/finish")).andExpect(status().isForbidden());

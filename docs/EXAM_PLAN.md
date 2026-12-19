@@ -154,11 +154,11 @@ gets 404 for an exam that isn't PUBLISHED)
 
 | Endpoint | Who | What |
 |---|---|---|
-| `POST /api/v1/exams` (multipart `title`, `file`) | OWNER, ASSISTANT | stores the PDF as a QCM file. Slice 1: status DRAFT with no questions; slice 2: EXTRACTING + extraction |
+| `POST /api/v1/exams` (multipart `file`, `title` optional: the file's name until publishing, D-72) | OWNER, ASSISTANT | stores the PDF as a QCM file. Slice 1: status DRAFT with no questions; slice 2: EXTRACTING + extraction |
 | `GET /api/v1/exams` | all members | staff: every exam with its status; student: PUBLISHED ones, with their own submission state |
 | `GET /api/v1/exams/{id}` | all members | the exam and its questions (no key) |
 | `PUT /api/v1/exams/{id}/questions` | OWNER, ASSISTANT | the whole list `[{from?, context, stem, options}]` in its new order; `from` (the old number) moves the key row with its question; 409 once a submission exists |
-| `POST /api/v1/exams/{id}/publish` | OWNER, ASSISTANT | DRAFT → PUBLISHED; needs ≥ 1 valid question |
+| `POST /api/v1/exams/{id}/publish` `{title?, now? \| at?}` | OWNER, ASSISTANT | DRAFT → PUBLISHED under that title (D-72); needs ≥ 1 valid question; when the results go out (D-64) |
 | `PUT /api/v1/exams/{id}/test-pdf` (multipart `file`) | OWNER, ASSISTANT | before publishing only; re-runs the extraction (slice 2) |
 | `DELETE /api/v1/exams/{id}` | OWNER, ASSISTANT | before publishing only (409 otherwise; a published one waits for E-1), with its questions, key and PDFs |
 | `PUT /api/v1/exams/{id}/answer-pdf` (multipart `file`) | OWNER, ASSISTANT | the answer PDF, stored as the correction document (kind CORRECTION). Slice 4 adds the draft key from its highlights |

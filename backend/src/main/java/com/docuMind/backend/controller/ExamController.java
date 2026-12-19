@@ -27,6 +27,7 @@ import com.docuMind.backend.model.ExamForms.ExamDetail;
 import com.docuMind.backend.model.ExamForms.ExamSummary;
 import com.docuMind.backend.model.ExamForms.QuestionsInput;
 import com.docuMind.backend.model.BankForms.ClassifyInput;
+import com.docuMind.backend.model.ExamForms.PublishInput;
 import com.docuMind.backend.model.ExamForms.ResultsInput;
 import com.docuMind.backend.model.enums.Branch;
 import com.docuMind.backend.model.ExamForms.SourceText;
@@ -66,11 +67,12 @@ public class ExamController {
         return examService.get(id);
     }
 
-    // POST /api/v1/exams (multipart: title, file = the test PDF): EXTRACTING, then DRAFT once its
-    // questions are read (or EXTRACTION_FAILED with the reason)
+    // POST /api/v1/exams (multipart: file = the test PDF or Word file, title optional: the file's name
+    // until "Publier le test", D-72): EXTRACTING, then DRAFT once its questions are read (or
+    // EXTRACTION_FAILED with the reason)
     @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<ExamDetail> create(@RequestParam String title, @RequestParam MultipartFile file,
+    public ResponseEntity<ExamDetail> create(@RequestParam(required = false) String title, @RequestParam MultipartFile file,
                                              @RequestParam(required = false) Branch branch,
                                              @RequestParam(required = false) String theme) throws IOException {
         return ResponseEntity.status(HttpStatus.CREATED).body(examService.create(title, file, branch, theme));
@@ -99,12 +101,13 @@ public class ExamController {
         return examService.classify(id, body.branch(), body.theme(), body.overwrite());
     }
 
-    // POST /api/v1/exams/{id}/publish {now: true} | {at: "2026-12-12T17:00:00Z"}: DRAFT -> PUBLISHED, students
-    // see it. When its key is complete, when the results go out is required (D-64); otherwise no body
+    // POST /api/v1/exams/{id}/publish {title, now: true} | {title, at: "2026-12-12T17:00:00Z"}: DRAFT ->
+    // PUBLISHED, students see it, under that title (D-72; left out: kept). When its key is complete, when
+    // the results go out is required (D-64); otherwise the title alone, or no body
     @PreAuthorize("hasAnyRole('OWNER', 'ASSISTANT')")
     @PostMapping("/{id}/publish")
-    public ExamDetail publish(@PathVariable String id, @RequestBody(required = false) ResultsInput results) {
-        return answerKeyService.publishTest(id, results);
+    public ExamDetail publish(@PathVariable String id, @RequestBody(required = false) PublishInput body) {
+        return answerKeyService.publishTest(id, body == null ? null : body.title(), body == null ? null : body.results());
     }
 
     // PUT /api/v1/exams/{id}/results {now: true} | {at: …}: when the results go out, chosen once the key is

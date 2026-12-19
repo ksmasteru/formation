@@ -1,16 +1,17 @@
 // One test for the trainer (DESIGN.md §4.2, §4.4, rules 3, 7, 10, D-52): every question as read from
 // the PDF with its answer from the RÉPONSES section on the same card, next to the original. The trainer
 // checks both, corrects any mistake (text, options, the ticked answers, a cancelled question), ticks
-// "J'ai vérifié", then "Publier le test", choosing when the results go out (D-64: required once the key
-// is complete, else on the Résultats card when it is). A PDF with the answers
+// "J'ai vérifié", then "Publier le test": the test's title, given last (D-72: until then, its file's
+// name), and when the results go out (D-64: required once the key is complete, else on the Résultats
+// card when it is). A PDF with the answers
 // highlighted in yellow can still fill the key instead (D-50). A test from photos (D-70) first collects
 // its photos (PhotoCollector), then shows them next to the cards, each card with the answer the AI
-// proposed and why, for the trainer to confirm or correct.
+// proposed and why, for the trainer to confirm or correct. Above the cards, the answers as a list (D-71).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-    ArrowDown, ArrowLeft, ArrowUp, Ban, ChartColumn, CircleCheck, Download, FileUp, LoaderCircle, Lock, Plus, RotateCw, Save, Send, Sparkles, Trash2,
-    TriangleAlert, X,
+    ArrowDown, ArrowLeft, ArrowUp, Ban, ChartColumn, ChevronDown, CircleCheck, Download, FileUp, LoaderCircle, Lock, Pencil, Plus, RotateCw, Save,
+    Send, Sparkles, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
@@ -59,6 +60,7 @@ export default function ExamEditor() {
     const [verified, setVerified] = useState(false);
     // "Publier le test": the sheet, and when the results go out
     const [publishing, setPublishing] = useState(false);
+    const [newTitle, setNewTitle] = useState("");
     const [choice, setChoice] = useState({ mode: null, at: tomorrowAt18() });
     const [pdf, setPdf] = useState("test-pdf");
     const [error, setError] = useState(null);
@@ -174,11 +176,12 @@ export default function ExamEditor() {
         if (dirty) return setError("Enregistrez d'abord vos modifications.");
         if (!verified) return setError("Cochez « J'ai vérifié » une fois chaque question et sa réponse contrôlées.");
         setError(null);
+        setNewTitle(exam.title);
         setPublishing(true);
         return undefined;
     };
     const confirmPublish = () => run("publish", async () => {
-        await apiClient.post(`/api/v1/exams/${id}/publish`, keyComplete ? resultsBody(choice) : undefined);
+        await apiClient.post(`/api/v1/exams/${id}/publish`, { title: newTitle.trim(), ...(keyComplete ? resultsBody(choice) : {}) });
         setPublishing(false);
         await load();
     }, keyComplete && choice.mode === "at" ? `Le test est publié. Résultats le ${dateTime(new Date(choice.at).toISOString())}.` : "Le test est publié.");
@@ -230,6 +233,7 @@ export default function ExamEditor() {
             <header className="mt-3 flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 className="text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
+                    {!published && <p className="mt-0.5 text-xs text-muted-foreground">Le titre se donne (ou se change) en publiant le test.</p>}
                     <div className="mt-2 flex flex-wrap gap-2">
                         <Pill tone={STATUS_TONE[exam.status]}>{reading && <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />}{STATUS_LABEL[exam.status]}</Pill>
                         <Pill tone={key.published ? "ok" : "neutral"}>{key.published ? "Corrigé publié" : "Corrigé non publié"}</Pill>
@@ -306,6 +310,7 @@ export default function ExamEditor() {
 
             <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
                 <div className="min-w-0 space-y-4">
+                    {!reading && draft.length > 0 && <AnswerList draft={draft} keyDirty={keyDirty} change={change} />}
                     {exam.locked && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Lock className="size-4" aria-hidden="true" />Des étudiants ont commencé : le texte des questions ne change plus. Les réponses se corrigent encore, et une question fausse s'annule.</p>}
                     {!exam.locked && exam.keyPublished && <p className="text-sm text-muted-foreground">Le corrigé est publié : seuls le texte des questions et les réponses peuvent encore être corrigés.</p>}
                     {Object.entries(themeNames).map(([b, names]) => (
@@ -395,10 +400,17 @@ export default function ExamEditor() {
             <Sheet open={publishing} onOpenChange={(open) => !busy && setPublishing(open)}>
                 <SheetContent side="bottom" className="mx-auto max-h-[90vh] max-w-xl gap-0 overflow-y-auto rounded-t-lg font-ui">
                     <SheetHeader>
-                        <SheetTitle>Publier « {exam.title} »</SheetTitle>
+                        <SheetTitle>Publier le test</SheetTitle>
                         <SheetDescription>Les étudiants le verront et pourront répondre. La publication est définitive.</SheetDescription>
                     </SheetHeader>
                     <div className="space-y-4 px-4 pb-6">
+                        <label className="block text-sm">
+                            <span className="font-medium text-foreground">Titre du test</span>
+                            <input value={newTitle} onChange={(e) => setNewTitle(e.target.value)} maxLength={200} placeholder="Concours blanc n°3"
+                                disabled={busy != null} onFocus={(e) => e.target.select()} enterKeyHint="done"
+                                className={`${field} mt-1 h-10`} />
+                            <span className="mt-1 block text-xs text-muted-foreground">Le titre que verront les étudiants.</span>
+                        </label>
                         {keyComplete ? <ResultsChoice value={choice} onChange={setChoice} disabled={busy != null} />
                             : (
                                 <p className="rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-foreground">
@@ -408,8 +420,8 @@ export default function ExamEditor() {
                             )}
                         <div className="flex justify-end gap-2">
                             <Button variant="ghost" onClick={() => setPublishing(false)} disabled={busy != null}>Annuler</Button>
-                            <Button onClick={confirmPublish} disabled={busy != null || (keyComplete && !resultsValid(choice))}
-                                title={keyComplete && !resultsValid(choice) ? "Choisissez quand les résultats seront visibles" : undefined}>
+                            <Button onClick={confirmPublish} disabled={busy != null || !newTitle.trim() || (keyComplete && !resultsValid(choice))}
+                                title={!newTitle.trim() ? "Donnez un titre au test" : keyComplete && !resultsValid(choice) ? "Choisissez quand les résultats seront visibles" : undefined}>
                                 {busy === "publish" ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}Publier le test
                             </Button>
                         </div>
@@ -547,6 +559,90 @@ function AiSuggestion({ ai, current, cancelled, count }) {
             </p>
             {ai.why && <p className="mt-0.5 text-muted-foreground">{ai.why}</p>}
         </div>
+    );
+}
+
+// The answers at a glance (D-71), to check against the trainer's own key from a phone: one line per
+// question, "1) a, b, c", in the RÉPONSES section's lowercase. "Réviser les réponses" turns each line
+// into its letters to tap; a tap on the number shows the question. It edits the same draft as the cards,
+// so "Enregistrer" saves both.
+function AnswerList({ draft, keyDirty, change }) {
+    const [reviewing, setReviewing] = useState(false);
+    const [open, setOpen] = useState(null);
+    const printed = (q, i) => q.sourceNo != null && q.sourceNo !== i + 1;
+    const small = (q) => lettersOf(q).toLowerCase().split("").join(", ");
+    return (
+        <section className="rounded-lg border bg-card p-4" aria-labelledby="answers-title">
+            <h2 id="answers-title" className="text-sm font-semibold text-foreground">Réponses</h2>
+            {!reviewing ? (
+                <>
+                    <ol className="mt-2 columns-2 gap-x-6 font-data text-sm sm:columns-3 xl:columns-4">
+                        {draft.map((q, i) => (
+                            <li key={q.uid} className="break-inside-avoid py-0.5">
+                                <span className="text-subtle">{i + 1})</span>{" "}
+                                {q.cancelled ? <span className="text-muted-foreground">annulée</span>
+                                    : answered(q) ? <span className="font-semibold text-foreground">{small(q)}</span>
+                                    : <span className="font-medium text-warn">sans réponse</span>}
+                                {printed(q, i) && <span className="text-xs text-subtle"> · n° {q.sourceNo}</span>}
+                            </li>
+                        ))}
+                    </ol>
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => setReviewing(true)}><Pencil aria-hidden="true" />Réviser les réponses</Button>
+                </>
+            ) : (
+                <>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        Touchez une lettre pour la cocher ou la décocher. Touchez le numéro pour voir la question.
+                    </p>
+                    <ol className="mt-2 divide-y">
+                        {draft.map((q, i) => (
+                            <li key={q.uid} className="py-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <button type="button" onClick={() => setOpen(open === q.uid ? null : q.uid)} aria-expanded={open === q.uid}
+                                        aria-label={`Voir la question ${i + 1}`}
+                                        className="flex h-9 w-14 items-center gap-0.5 rounded-md font-data text-sm text-subtle outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                                        {i + 1})<ChevronDown className={`size-3.5 transition-transform ${open === q.uid ? "rotate-180" : ""}`} aria-hidden="true" />
+                                    </button>
+                                    {q.options.map((_, j) => (
+                                        <button key={j} type="button" aria-pressed={q.correct[j]} disabled={q.cancelled}
+                                            aria-label={`Question ${i + 1} : ${letter(j)} est une bonne réponse`}
+                                            onClick={() => change(i, { correct: q.correct.map((c, k) => (k === j ? !c : c)) }, "key")}
+                                            className={`size-9 rounded-md border font-data text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 ${
+                                                q.correct[j] ? "border-2 border-ok bg-ok/15 text-ok" : "bg-background text-muted-foreground hover:text-foreground"}`}>
+                                            {letter(j).toLowerCase()}
+                                        </button>
+                                    ))}
+                                    {q.cancelled && <span className="text-xs text-muted-foreground">annulée</span>}
+                                    {!q.cancelled && !answered(q) && <span className="text-xs font-medium text-warn">sans réponse</span>}
+                                </div>
+                                {open === q.uid && (
+                                    <div className="mt-2 space-y-1.5 rounded-md bg-foreground/[0.03] px-3 py-2 text-sm">
+                                        {printed(q, i) && <p className="font-data text-xs text-subtle">n° {q.sourceNo} du sujet</p>}
+                                        {q.context && <p className="whitespace-pre-wrap text-muted-foreground">{q.context}</p>}
+                                        <p className="whitespace-pre-wrap font-medium text-foreground">{q.stem || "(énoncé vide)"}</p>
+                                        <ul className="space-y-0.5">
+                                            {q.options.map((o, j) => (
+                                                <li key={j} className={q.correct[j] ? "font-medium text-ok" : "text-foreground"}>
+                                                    <span className="font-data">{letter(j).toLowerCase()})</span> {o}
+                                                </li>
+                                            ))}
+                                        </ul>
+                                        {q.ai && <AiSuggestion ai={q.ai} current={lettersOf(q)} cancelled={q.cancelled} count={q.options.length} />}
+                                        <Button variant="ghost" size="sm" onClick={() => change(i, { cancelled: !q.cancelled }, "key")}>
+                                            <Ban aria-hidden="true" />{q.cancelled ? "Rétablir la question" : "Annuler la question"}
+                                        </Button>
+                                    </div>
+                                )}
+                            </li>
+                        ))}
+                    </ol>
+                    <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+                        {keyDirty && <p className="mr-auto text-xs text-warn">Pas encore enregistré : « Enregistrer » en bas de l'écran.</p>}
+                        <Button size="sm" onClick={() => { setReviewing(false); setOpen(null); }}>Terminé</Button>
+                    </div>
+                </>
+            )}
+        </section>
     );
 }
 

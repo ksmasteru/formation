@@ -75,7 +75,7 @@ The code says `tenant` and `Exam`.
 
 ## 3. Product rules
 
-1. The trainer (or an assistant) uploads an exam: a title and **one file**, a PDF or a Word file
+1. The trainer (or an assistant) uploads an exam: **one file** (its title comes last, D-72), a PDF or a Word file
    (.docx, D-53), ideally in the **standard format** (§4.1.1): the questions, then a `RÉPONSES`
    section (OCR of scanned PDFs comes later). The app **reads the questions and the answers** in the
    background (§4.1): by code for the standard format, by the AI for any other layout. The exam is
@@ -280,10 +280,17 @@ path.
   it. They can edit the stem, the context and the options; tick the correct ones; add or remove an
   option; add, delete or reorder a question (its answer moves with it); re-run the extraction
   (while the exam is not published). One "Enregistrer" saves the questions and the key.
+- Above the cards, **"Réponses"** lists the key at a glance, one line per question ("1) a, b, c",
+  "sans réponse", "annulée"), to check against the trainer's own answers from a phone;
+  **"Réviser les réponses"** turns each line into its letters to tap, and a tap on the number shows
+  the question (and "Annuler la question"). It edits the same draft as the cards (D-71).
 - **"Publier le test"** stays disabled until "J'ai vérifié chaque question et sa réponse avec le PDF"
   is ticked; any edit unticks it. Publishing needs at least one question, and every question valid
   (as in §4.1.5). The key can still be completed after publishing; "Publier le corrigé" needs every
   question answered or cancelled.
+- **The title is the last thing set** (D-72): none is asked at upload, the file's name stands in
+  (from photos, the time the test was created), and "Publier le test" asks for it (filled with the
+  current one), before when the results go out.
 
 ### 4.4 Key from the answer PDF
 
@@ -766,3 +773,23 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   /api/v1/exams/{id}/photos` (multipart `file`, the next page), `DELETE /api/v1/exams/{id}/photos/{page}`,
   `POST /api/v1/exams/{id}/photos/finish`, `GET /api/v1/exams/{id}/photos/{page}`; adding or removing
   a photo after "Terminer" is a 409. **Revises D-37.**
+
+### 2026-12-19 — the answers as a list, the title last (owner's requests)
+- D-71. **The key at a glance on the review screen** (§4.2): a "Réponses" list above the cards, one
+  line per question in the RÉPONSES section's lowercase ("1) a, b, c"; the printed number too when
+  it differs), so a trainer who already has the answers checks them on a phone without opening
+  every card. **"Réviser les réponses"** shows each question's letters to tap (several allowed), the
+  question's text on a tap on its number, "Annuler la question" there; "Terminé" goes back to the
+  list. It edits the same draft as the cards: "Enregistrer" saves it, any change unticks "J'ai
+  vérifié", and a change once the key is published re-grades (rule 7) after the usual confirmation.
+  Frontend only (`ExamEditor`), through the existing `PUT …/key`.
+- D-72. **The test's title comes last** (owner's request, right after D-71): "Importer des tests"
+  no longer asks for one, so a test is named after its file at upload ("Concours_blanc 3.pdf" →
+  "Concours blanc 3"; no folder, no extension, "_" as a space; "Nouveau test" when nothing is left),
+  or, from photos (D-70), after the time it was created ("Photos du 19/12/2026 21:10", Moroccan time),
+  and the trainer gives the real title in the "Publier le test" sheet, once the answers are checked:
+  the field comes first, filled with the current title, and is required (at most 200 characters).
+  `POST …/exams` and `POST …/exams/photos` take `title` as optional, `POST …/publish` takes
+  `{title, now | at}` (no title: kept, for older callers). The title is still never null, so no migration and every list, report
+  and notification keeps one; a test generated from the bank keeps the title typed there, changeable
+  the same way. Revises rule 1, D-65's "a title, a branch…" for the upload and D-70's "with its title".

@@ -127,10 +127,11 @@ public class AnswerKeyService {
 
     // ---- when the results go out (D-64) ----
 
-    // The test published, and, when its key is complete, when its results go out: that choice is then
-    // required (now, or a date to come). With a key not complete yet, it is made later (setResults).
+    // The test published under its title (D-72: given last; null keeps it), and, when its key is complete,
+    // when its results go out: that choice is then required (now, or a date to come). With a key not
+    // complete yet, it is made later (setResults).
     @Transactional
-    public ExamDetail publishTest(String examId, ResultsInput results) {
+    public ExamDetail publishTest(String examId, String title, ResultsInput results) {
         Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         // a draft ready to publish, with questions all answered: anything else gets ExamService's own answer
@@ -138,7 +139,7 @@ public class AnswerKeyService {
             && !questionRepository.findByExamIdOrderByQuestionNo(examId).isEmpty() && missingAnswers(examId).isEmpty();
         if (choose)
             validate(results);
-        examService.publish(examId);
+        examService.publish(examId, title);
         if (choose)
             apply(exam, results);
         return examService.get(examId);

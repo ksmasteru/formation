@@ -77,14 +77,23 @@ public final class ExamForms {
                              List<Question> questions, String testFile, List<ThemeView> themes, Instant resultsAt,
                              int images) {}
 
-    // a test from photos (D-70): its title, and the branch and theme of its questions as for a file (D-65)
+    // a test from photos (D-70): its title (optional, given last: D-72), and the branch and theme of its
+    // questions as for a file (D-65)
     public record PhotoExamInput(
-        @NotBlank(message = "Le titre du test est obligatoire.") @Size(max = 200) String title,
+        @Size(max = 200, message = "Le titre du test fait au plus 200 caractères.") String title,
         com.docuMind.backend.model.enums.Branch branch,
         @Size(max = 80, message = "Un thème fait au plus 80 caractères.") String theme) {}
 
     // when the results go out (D-64): now, or at that date and time (in the future)
     public record ResultsInput(boolean now, Instant at) {}
+
+    // "Publier le test" (D-72): the test's title, given last, once its questions and answers are checked
+    // (null: kept), and when the results go out, as in ResultsInput (needed when the key is complete)
+    public record PublishInput(String title, boolean now, Instant at) {
+        public ResultsInput results() {
+            return now || at != null ? new ResultsInput(now, at) : null;
+        }
+    }
 
     // the text the reading worked from, for the review next to a Word file (no PDF to show)
     public record SourceText(String fileName, String testFile, String text) {}

@@ -38,7 +38,8 @@ public class ExamImageController {
         this.imageService = imageService;
     }
 
-    // POST /api/v1/exams/photos {title, branch?, theme?}: a test waiting for its photos (COLLECTING)
+    // POST /api/v1/exams/photos {title?, branch?, theme?}: a test waiting for its photos (COLLECTING); no
+    // title: named after the time it was created until "Publier le test" (D-72)
     @PostMapping("/photos")
     public ResponseEntity<ExamDetail> create(@Valid @RequestBody PhotoExamInput input) {
         return ResponseEntity.status(HttpStatus.CREATED).body(imageService.create(input.title(), input.branch(), input.theme()));

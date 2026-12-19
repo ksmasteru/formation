@@ -2,6 +2,8 @@ package com.docuMind.backend.services;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -92,15 +94,15 @@ public class ExamService {
         return create(title, testFile, null, null);
     }
 
-    // with the branch its questions are in, and the theme of those the file doesn't label (D-65)
+    // with the branch its questions are in, and the theme of those the file doesn't label (D-65). No title:
+    // the file's name stands in until "Publier le test" asks for the real one (D-72)
     @Transactional
     public ExamDetail create(String title, MultipartFile testFile, Branch branch, String themeName) throws IOException {
-        if (title == null || title.isBlank())
-            throw new IllegalArgumentException("Le titre du test est obligatoire.");
+        String name = title == null || title.isBlank() ? provisionalTitle(testFile.getOriginalFilename()) : checkedTitle(title);
         if (themeName != null && !themeName.isBlank() && branch == null)
             throw new IllegalArgumentException("Choisissez la branche du thème : Commun ou Spécialité.");
         FileEntity file = storeTestFile(testFile);
-        Exam exam = new Exam(currentUser.tenantId(), title.strip(), file.getId(), ExamStatus.EXTRACTING, currentUser.userId());
+        Exam exam = new Exam(currentUser.tenantId(), name, file.getId(), ExamStatus.EXTRACTING, currentUser.userId());
         exam.setBranch(branch);
         if (themeName != null && !themeName.isBlank()) {
             Theme theme = themeService.findOrCreate(branch, themeName);
@@ -256,9 +258,48 @@ public class ExamService {
         }
     }
 
+    static final int TITLE_MAX = 200;
+
+    // a title typed by the trainer: required, at most TITLE_MAX characters
+    static String checkedTitle(String title) {
+        if (title == null || title.isBlank())
+            throw new IllegalArgumentException("Donnez un titre au test.");
+        String t = title.strip();
+        if (t.length() > TITLE_MAX)
+            throw new IllegalArgumentException("Le titre du test dépasse " + TITLE_MAX + " caractères.");
+        return t;
+    }
+
+    // the title of a test uploaded without one (D-72): its file's name, without the folder or the
+    // extension, "_" read as spaces; "Nouveau test" when nothing is left
+    static String provisionalTitle(String fileName) {
+        String name = fileName == null ? "" : fileName.replaceAll(".*[/\\\\]", "");
+        int dot = name.lastIndexOf('.');
+        if (dot > 0)
+            name = name.substring(0, dot);
+        name = name.replace('_', ' ').replaceAll("\\s+", " ").strip();
+        if (name.isEmpty())
+            return "Nouveau test";
+        return name.length() > TITLE_MAX ? name.substring(0, TITLE_MAX).strip() : name;
+    }
+
+    // the title of a test from photos created without one (D-72): when it was created, in Moroccan time
+    static String photosTitle(Instant created) {
+        return "Photos du " + PHOTOS_TITLE.format(created);
+    }
+
+    private static final DateTimeFormatter PHOTOS_TITLE =
+        DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.of("Africa/Casablanca"));
+
     // DRAFT → PUBLISHED: students see it from now on (one-way)
     @Transactional
     public ExamDetail publish(String examId) {
+        return publish(examId, null);
+    }
+
+    // the same, under the title given last (D-72); null keeps the current one
+    @Transactional
+    public ExamDetail publish(String examId, String title) {
         Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         if (exam.isPublished())
@@ -267,6 +308,8 @@ public class ExamService {
             throw new ConflictException("Le test n'est pas prêt : ses questions sont en cours de lecture ou la lecture a échoué.");
         if (questionRepository.findByExamIdOrderByQuestionNo(examId).isEmpty())
             throw new ConflictException("Le test n'a aucune question.");
+        if (title != null)
+            exam.setTitle(checkedTitle(title));
         exam.setStatus(ExamStatus.PUBLISHED);
         exam.setPublishedAt(Instant.now());
         exam = examRepository.save(exam);
