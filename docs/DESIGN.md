@@ -806,7 +806,7 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   with the **trainer's reference documents from one Google Drive folder** in the answer prompt.
   "Terminer et lire le sujet", `QcmImageReader`, `AiAnswerService` and every other OpenAI use are
   unchanged; "Relire les photos" still reads with OpenAI.
-  **Reading:** `GeminiPhotoReader`, one multimodal call (`gemini-2.5-flash`, the photos inline) with
+  **Reading:** `GeminiPhotoReader`, one multimodal call (`gemini-3.8-flash`, the photos inline) with
   `QcmImageReader`'s instructions and JSON. Only the schema's form differs: Spring AI hands it to the
   Gemini SDK's `Schema`, which takes no `"type": [..., "null"]`, so a field that would be null is
   left out instead. Same checks, marks stripped, one retry, "too long" (`MAX_TOKENS`) as with OpenAI.
@@ -838,5 +838,11 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   `not-set` (`GeminiKeyDefaults`), the app starts, and the button answers that Gemini isn't set up.
   No Tika (`spring-ai-tika-document-reader`): Tika 3 needs PDFBox 3, and the app's PDF code is
   written for PDFBox 2. The embedding model's property is `…embedding.text.options.model`. Gemini's
-  default output limit (2048 tokens) is raised per call for the reading (32 000, no thinking) and the
-  answers (24 000).
+  default output limit (2048 tokens) is raised per call for the reading (32 000, thinking level LOW)
+  and the answers (24 000).
+  **The model** (checked against the API on 2026-12-19, on the server's key): `gemini-2.5-flash` is
+  closed to new keys (404), `gemini-3.5-flash` answered 503 "high demand" (Spring AI then retries for
+  minutes), `gemini-3.8-flash` read a test photo in 4 to 14 s and answered in about 10 s, citing the
+  Drive file where one covered the question. It is the default, changeable without a rebuild
+  (`GEMINI_CHAT_MODEL`). No temperature is set: Gemini 3 runs at its default (1.0), and below it can
+  loop until the output limit; the thinking level is LOW for the reading (Pro models refuse MINIMAL).

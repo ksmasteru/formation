@@ -7,6 +7,7 @@ import java.util.List;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
+import org.springframework.ai.google.genai.common.GoogleGenAiThinkingLevel;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
@@ -46,11 +47,12 @@ public class GeminiPhotoReader {
 
     public QcmImageReader.Result read(List<QcmImageReader.Image> images, List<String> topics) {
         String known = topics.isEmpty() ? "(none yet)" : String.join(", ", topics);
-        // a transcription: no thinking, and room for a long test (the default is 2048 tokens)
+        // a transcription: little thinking (LOW: Gemini 3 has thinking levels, and Pro models refuse MINIMAL),
+        // room for a long test (the default is 2048 tokens), and Gemini 3's own temperature (below 1.0 it
+        // can loop until the output limit)
         GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
-            .temperature(0.0)
             .maxOutputTokens(32000)
-            .thinkingBudget(0)
+            .thinkingLevel(GoogleGenAiThinkingLevel.LOW)
             .responseMimeType("application/json")
             .responseSchema(SCHEMA)
             .build();

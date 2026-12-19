@@ -25,6 +25,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
+import org.springframework.ai.google.genai.common.GoogleGenAiThinkingLevel;
 import org.springframework.ai.model.ModelOptionsUtils;
 
 import com.docuMind.backend.rag.DriveVectorStore;
@@ -113,6 +114,8 @@ class GoogleVerificationTest {
             assertThat(o.getResponseSchema()).isEqualTo(GeminiPhotoReader.SCHEMA);
             assertThat(o.getResponseMimeType()).isEqualTo("application/json");
             assertThat(o.getMaxOutputTokens()).isEqualTo(32000);
+            assertThat(o.getThinkingLevel()).isEqualTo(GoogleGenAiThinkingLevel.LOW);
+            assertThat(o.getTemperature()).isNull();   // Gemini 3's default: below 1.0 it can loop
         });
         assertThat(reading.getSystemMessage().getText()).startsWith(QcmImageReader.SYSTEM).endsWith(GeminiPhotoReader.LEAVE_OUT);
         UserMessage photos = reading.getUserMessage();
