@@ -5,10 +5,12 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.docuMind.backend.config.GoogleAiConfig;
 import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.exception.NotFoundException;
 import com.docuMind.backend.model.Exam;
@@ -38,9 +40,13 @@ public class ExamImageService {
     private final DocumentService documentService;
     private final ThemeService themeService;
     private final CurrentUser currentUser;
+    // "Vérifier avec Google" needs a real Gemini key (D-73)
+    private final String geminiKey;
 
     public ExamImageService(ExamRepository examRepository, ExamImageRepository imageRepository, ExamService examService,
-                            DocumentService documentService, ThemeService themeService, CurrentUser currentUser) {
+                            DocumentService documentService, ThemeService themeService, CurrentUser currentUser,
+                            @Value("${spring.ai.google.genai.api-key:}") String geminiKey) {
+        this.geminiKey = geminiKey;
         this.examRepository = examRepository;
         this.imageRepository = imageRepository;
         this.examService = examService;
@@ -112,6 +118,19 @@ public class ExamImageService {
         if (imageRepository.countByExamId(examId) == 0)
             throw new IllegalArgumentException("Ajoutez au moins une photo du sujet.");
         examService.startExtraction(exam);
+        return examService.detail(examRepository.save(exam), true);
+    }
+
+    // "Vérifier avec Google" (D-73): the same as "Terminer", the photos read and the answers proposed by
+    // Gemini, from the Google Drive documents
+    @Transactional
+    public ExamDetail finishWithGoogle(String examId) {
+        if (!GoogleAiConfig.keySet(geminiKey))
+            throw new ConflictException("Gemini n'est pas configuré sur le serveur (GEMINI_API_KEY) : utilisez « Terminer et lire le sujet ».");
+        Exam exam = collecting(examId);
+        if (imageRepository.countByExamId(examId) == 0)
+            throw new IllegalArgumentException("Ajoutez au moins une photo du sujet.");
+        examService.startExtraction(exam, QcmExtractionService.Engine.GOOGLE);
         return examService.detail(examRepository.save(exam), true);
     }
 

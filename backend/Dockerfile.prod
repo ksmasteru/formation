@@ -16,6 +16,8 @@ FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 
 RUN addgroup -S spring && adduser -S spring -G spring
+# the Drive vector store's volume (D-73): created here, owned by the app's user, or Docker makes it root's
+RUN mkdir -p /app/data && chown spring:spring /app/data
 USER spring:spring
 
 COPY --from=build /build/target/*.jar app.jar

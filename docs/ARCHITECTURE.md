@@ -26,10 +26,11 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 | Package | Contents |
 |---|---|
-| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `ExamImageController` (a test from photos, D-70), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV; the Students tab: `/api/v1/students`, `/api/v1/students/{id}/results`) |
-| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` (the reading of a PDF or a Word file (`DocxText`): the standard format by `QcmFormat`, any other layout by the model, `QcmText` for both), `AnswerPdfKeyReader` (key from yellow highlights), `ExamImageService` + `QcmImageReader` + `AiAnswerService` (a test from photos read by a vision model, its answers proposed by the AI, D-70), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
+| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `ExamImageController` (a test from photos, D-70; "Vérifier avec Google", D-73), `RagController` (`/api/rag`, the Google Drive sync, D-73), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV; the Students tab: `/api/v1/students`, `/api/v1/students/{id}/results`) |
+| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` (the reading of a PDF or a Word file (`DocxText`): the standard format by `QcmFormat`, any other layout by the model, `QcmText` for both), `AnswerPdfKeyReader` (key from yellow highlights), `ExamImageService` + `QcmImageReader` + `AiAnswerService` (a test from photos read by a vision model, its answers proposed by the AI, D-70), `GeminiPhotoReader` + `GeminiAnswerService` (the same with Gemini, answering from the Google Drive documents, D-73), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
 | `security/` | `JwtService`, `JwtAuthenticationFilter`, `AuthUser`, `CurrentUser`, refresh tokens (`RefreshToken*`), login links (`LoginLink*`) |
-| `config/` | `SecurityConfig`, `RateLimiter`, `PasswordChangeInterceptor`, `WebMvcConfig`, `AsyncConfig`, `RedisCacheConfig`, `CacheResetOnStartup`, `AnalysisServiceHealthIndicator` |
+| `config/` | `GoogleAiConfig` (the OpenAI models `@Primary`, the `geminiChatClient`, the Drive store; D-73), `GeminiKeyDefaults` (a blank Gemini key becomes `not-set`), `SecurityConfig`, `RateLimiter`, `PasswordChangeInterceptor`, `WebMvcConfig`, `AsyncConfig`, `RedisCacheConfig`, `CacheResetOnStartup`, `AnalysisServiceHealthIndicator` |
+| `rag/` | the Google Drive reference documents (D-73): `DriveRagIngestionService` (the sync), `DriveVectorStore` (a `SimpleVectorStore` in one JSON file, with an index of its files), `BatchedEmbeddingModel` (Gemini's embeddings in batched calls), `DriveSource` / `GoogleDriveSource` (the folder, read with a service account), `DriveTexts` (PDF, Word, Google Docs, text) |
 | `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`, `Exam`, `ExamQuestion`, `AnswerKey`, `Submission`, `PracticeAttempt`; superclasses `TenantOwned`, `BaseAttempt`; DTOs `AccountForms`, `ExamForms`, `ResultForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict`, `ExamStatus`, `AttemptStatus` |
 | `repository/` | Spring Data repositories, every lookup scoped by tenant |
 | `exception/` | `GlobalExceptionHandler` maps the app's exceptions to HTTP codes (`ErrorFormat` body: `message`, `errors` for field errors) |
@@ -60,6 +61,8 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 | `GET /api/v1/bank/unclassified`, `POST /api/v1/bank/questions/classify` | OWNER, ASSISTANT | the bank's unclassified questions, one by one; one put in a branch and theme by hand, with its copies in the formation's tests (D-65) |
 | `GET /api/v1/bank/platform/{branch}?q=&page=&size=` | OWNER, ASSISTANT | the platform's bank (D-66), a branch's questions not already in the formation's own bank, with the answer the formation gave them, else the platform's; `generate` takes `picks [{themeId, count}]` and `platformPicks [{branch, count}]`, or `mixed {branches: [{branch, themeIds, platform, count}]}` (a count per branch) |
 | `POST /api/v1/exams/photos`, `POST`/`GET`/`DELETE /api/v1/exams/{id}/photos[/{page}]`, `POST …/photos/finish` | OWNER, ASSISTANT | a test from photos: collected until "Terminer", then read and its answers proposed (D-70) |
+| `POST /api/v1/exams/{id}/photos/verify-google` | OWNER, ASSISTANT | "Vérifier avec Google": the same as `…/finish`, read and answered by Gemini with the Drive documents (D-73); 409 without `GEMINI_API_KEY` |
+| `POST /api/rag/sync-drive` | SUPER_ADMIN, OWNER | reads the Google Drive folder again: `{files, added, updated, unchanged, removed, chunks, skipped}` (D-73); 409 when Gemini or Drive isn't configured, the folder isn't shared with the service account, or a sync is running |
 | `POST /api/v1/exams/{id}/classify` | OWNER, ASSISTANT | a whole test's questions put in a branch and their themes (D-65) |
 | `POST /api/v1/exams/{id}/publish`, `PUT /api/v1/exams/{id}/results` | OWNER, ASSISTANT | publishing takes the test's title, given last (D-72: until then, its file's name); when the results go out: now or at a date (D-64); `ResultsReleaseJob` releases them every minute |
 | `GET /api/v1/notifications`, `…/unread`, `POST …/{id}/read`, `POST …/read-all` | members of a formation | the caller's own notifications (D-60) |
@@ -126,6 +129,10 @@ Ids are UUID strings (varchar).
    `null` means the documents don't cover the question. Answers are cached 15 minutes. Caches are
    cleared at startup.
 
+The Google Drive reference documents (D-73) are apart: Gemini embeds them (`gemini-embedding-001`,
+768 dimensions) into a JSON file (`app.rag.vector-store-path`, the `rag_data` volume), global to the
+platform, used only by "Vérifier avec Google", never by the Q&A.
+
 QCM and CORRECTION files are never embedded, so they can't reach the Q&A. They are stored by
 `ExamService` (PDF only) and read through the exam endpoints, which check the rules: a student gets
 the test PDF once the exam is published, the answer PDF once their own submission is graded.
@@ -184,6 +191,8 @@ stays UP. It will parse DOCX QCM files later.
 | `AccountRulesTest` (web layer, real security chain) | students created by the SUPER_ADMIN only, assistants by the OWNER; the assistant (Q&A) refused to students |
 | `ExamFlowTest` (`@Tag("db")`, HTTP against `formation_test`) | the exam flow, roles, cross-tenant 404, the key after grading and no PDF for students, a standard-format upload with no model call, practice, re-grade, question locks, concurrent first saves |
 | `DemoExamTest`, `DevSeedTest` (`@Tag("db")`) | the dev seed's content and PDF; seeded once only, seen through the student's and the owner's endpoints |
+| `GoogleVerificationTest`, `DriveRagIngestionServiceTest`, `DriveVectorStoreTest`, `DriveTextsTest` | "Vérifier avec Google" (Gemini mocked): the same outcome as OpenAI's, the photos inline, the Drive excerpts and their source in the answer prompt, the warning without documents, the schemas Gemini's SDK accepts; the sync (only what changed, what left the folder, a failed embedding keeps the old chunks, the 404 naming the service account), batched embeddings, the JSON file after a restart |
+| `GoogleAiConfigTest`, `ChatModelMockOverrideTest` | the real auto-configurations of both providers: the app starts with no or a blank Gemini key, the existing services keep OpenAI; `@MockitoBean ChatModel chatModel` still replaces the one they get |
 | `BackendApplicationTests.contextLoads` (`@Tag("db")`) | the whole context, Flyway and Hibernate's validation against real Postgres + Redis, database `formation_test` (README, Tests) |
 
 End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).
@@ -196,5 +205,8 @@ End to end: `scripts/smoke-test.sh` ([SMOKE_TEST.md](SMOKE_TEST.md)).
 - Deleting a member deletes the account; a student who has a submission can't be deleted (409) until
   blocking vs anonymising is decided (DESIGN.md D-24, EXAM_PLAN.md E-2).
 - No vector index on `document_chunks.embedding` (fine at this size; add HNSW when a formation has thousands of chunks).
-- Spring AI is the 1.0.0-M6 milestone; upgrading to GA renames the starters.
+- Spring AI 1.1.8 is built against Spring Boot 3.5; it runs on 3.4.5 here (the tests pass). The milestone
+  repositories in `pom.xml` are no longer needed by it.
+- The Drive store (D-73) is held in memory and rewritten whole after each sync: fine for a few hundred
+  documents; past that, a global pgvector table. Sub-folders and scanned PDFs are not read.
 - `spring.jpa.open-in-view` is on (Spring Boot's default).

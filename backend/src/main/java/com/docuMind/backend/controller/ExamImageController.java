@@ -63,6 +63,13 @@ public class ExamImageController {
         return imageService.finish(id);
     }
 
+    // POST /api/v1/exams/{id}/photos/verify-google: the same as "finish", read and answered by Gemini with
+    // the Google Drive documents (D-73); 409 when Gemini isn't configured
+    @PostMapping("/{id}/photos/verify-google")
+    public ExamDetail verifyWithGoogle(@PathVariable String id) {
+        return imageService.finishWithGoogle(id);
+    }
+
     // GET /api/v1/exams/{id}/photos/{page}: the photo, to show next to the cards
     @GetMapping("/{id}/photos/{page}")
     public ResponseEntity<ByteArrayResource> image(@PathVariable String id, @PathVariable int page) {

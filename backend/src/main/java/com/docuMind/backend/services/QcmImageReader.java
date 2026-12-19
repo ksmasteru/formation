@@ -9,7 +9,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.model.Media;
+import org.springframework.ai.content.Media;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.ResponseFormat;
 import org.springframework.beans.factory.annotation.Value;
@@ -86,7 +86,8 @@ public class QcmImageReader {
                 .jsonSchema(ResponseFormat.JsonSchema.builder().name("qcm_photos").schema(SCHEMA).strict(true).build()).build())
             .build();
         ChatResponse response = chatModel.call(new Prompt(List.of(new SystemMessage(SYSTEM),
-            new UserMessage("KNOWN TOPICS: " + known + "\n\nThe " + images.size() + " photos follow, in page order.", media)),
+            UserMessage.builder().text("KNOWN TOPICS: " + known + "\n\nThe " + images.size() + " photos follow, in page order.")
+                .media(media).build()),
             options));
         if (response == null || response.getResult() == null || response.getResult().getOutput() == null)
             return new Result(null, List.of(), "Réponse vide du modèle.", false);

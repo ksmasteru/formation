@@ -14,9 +14,14 @@ services:
     depends_on:
       - postgres
       - redis
-    # secrets (JWT_SECRET, ADMIN_KEY, OPENAI_API_KEY, DB_PASSWORD): .env.example lists them
+    # secrets (JWT_SECRET, ADMIN_KEY, OPENAI_API_KEY, DB_PASSWORD; GEMINI_API_KEY, GOOGLE_DRIVE_*): .env.example lists them
     env_file:
       - .env
+    volumes:
+      # the Google Drive documents' chunks (D-73, app.rag.vector-store-path), kept across rebuilds
+      - rag_data:/app/data
+      # the Google service account's key, read-only (GOOGLE_DRIVE_CREDENTIALS_PATH=/app/secrets/drive-sa.json)
+      - ./secrets:/app/secrets:ro
     # set here, not in .env, so a stale value in .env cannot point the app at another database
     environment:
       DB_HOST: postgres
@@ -97,6 +102,7 @@ services:
 
 volumes:
   postgres_data:
+  rag_data:
   redis_data:
   grafana_data:
   frontend_node_modules:

@@ -2,9 +2,10 @@
 // a page at a time or several at once, in page order, and removes a bad one; nothing is read until
 // "Terminer": the AI then reads the questions from all the photos and proposes each answer, and the
 // review screen (ExamEditor) shows the photos next to the cards. The photos are kept on the server:
-// the trainer can leave and come back to add the next pages.
+// the trainer can leave and come back to add the next pages. "Vérifier avec Google" (D-73) does the same
+// with Gemini, which proposes the answers from the Google Drive documents.
 import { useEffect, useRef, useState } from "react";
-import { Camera, CheckCheck, ImagePlus, Images, LoaderCircle, Trash2 } from "lucide-react";
+import { BookOpenCheck, Camera, CheckCheck, ImagePlus, Images, LoaderCircle, Trash2 } from "lucide-react";
 import { apiClient } from "../apiClient";
 import { ErrorBanner } from "../components/page";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,18 @@ import { plural, serverMessage } from "../lib/format";
 
 // the server's limit (ExamImageService.MAX_IMAGES)
 const MAX_PHOTOS = 20;
+
+// who reads the photos: the same request, the same result, a different route (D-73)
+const READERS = {
+    ai: {
+        path: "finish",
+        ask: (photos) => `Terminer avec ${photos} ? L'IA lit ensuite les questions et propose les réponses ; vous les vérifierez avant de publier.`,
+    },
+    google: {
+        path: "verify-google",
+        ask: (photos) => `Vérifier avec Google (${photos}) ? Gemini lit ensuite les questions et propose les réponses à partir de vos documents Google Drive ; vous les vérifierez avant de publier.`,
+    },
+};
 
 // one photo, fetched behind the bearer token; version: changes when the pages move up after a removal
 function Photo({ path, version, alt, className }) {
@@ -31,12 +44,12 @@ function Photo({ path, version, alt, className }) {
 export function PhotoCollector({ exam, onChange }) {
     const [queue, setQueue] = useState(null);   // { done, total } while sending
     const [error, setError] = useState(null);
-    const [finishing, setFinishing] = useState(false);
+    const [finishing, setFinishing] = useState(null);   // the reader asked ("ai", "google") until the reading starts
     const [version, setVersion] = useState(0);
     const camera = useRef(null);
     const gallery = useRef(null);
     const count = exam.images;
-    const busy = queue != null || finishing;
+    const busy = queue != null || finishing != null;
 
     // one at a time, in the order chosen: each becomes the next page
     const send = async (files) => {
@@ -73,16 +86,16 @@ export function PhotoCollector({ exam, onChange }) {
         }
     };
 
-    const finish = async () => {
-        if (!window.confirm(`Terminer avec ${count} ${plural(count, "photo")} ? L'IA lit ensuite les questions et propose les réponses ; vous les vérifierez avant de publier.`)) return;
-        setFinishing(true);
+    const finish = async (reader) => {
+        if (!window.confirm(READERS[reader].ask(`${count} ${plural(count, "photo")}`))) return;
+        setFinishing(reader);
         setError(null);
         try {
-            const { data } = await apiClient.post(`/api/v1/exams/${exam.id}/photos/finish`);
+            const { data } = await apiClient.post(`/api/v1/exams/${exam.id}/photos/${READERS[reader].path}`);
             onChange(data);
         } catch (err) {
             setError(serverMessage(err, "La lecture n'a pas pu commencer."));
-            setFinishing(false);
+            setFinishing(null);
         }
     };
 
@@ -130,9 +143,13 @@ export function PhotoCollector({ exam, onChange }) {
                 </ol>
             )}
 
-            <div className="flex justify-end border-t pt-3">
-                <Button onClick={finish} disabled={busy || count === 0} title={count === 0 ? "Ajoutez au moins une photo" : undefined}>
-                    {finishing ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <CheckCheck aria-hidden="true" />}Terminer et lire le sujet
+            <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+                <Button variant="outline" onClick={() => finish("google")} disabled={busy || count === 0}
+                    title={count === 0 ? "Ajoutez au moins une photo" : "Gemini lit les photos et propose les réponses à partir de vos documents Google Drive"}>
+                    {finishing === "google" ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <BookOpenCheck aria-hidden="true" />}Vérifier avec Google
+                </Button>
+                <Button onClick={() => finish("ai")} disabled={busy || count === 0} title={count === 0 ? "Ajoutez au moins une photo" : undefined}>
+                    {finishing === "ai" ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <CheckCheck aria-hidden="true" />}Terminer et lire le sujet
                 </Button>
             </div>
         </section>

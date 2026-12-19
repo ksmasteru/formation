@@ -21,7 +21,7 @@ demo exam. Still to do: the decisions E-1 to E-6 (EXAM_PLAN.md §5).
 
 ## Stack
 
-Spring Boot 3.4 (Java 17), Spring AI 1.0.0-M6 with OpenAI, PostgreSQL 16 + pgvector, Flyway, Redis 7,
+Spring Boot 3.4 (Java 17), Spring AI 1.1.8 with OpenAI (and Gemini for "Vérifier avec Google"), PostgreSQL 16 + pgvector, Flyway, Redis 7,
 React 19 + Vite 8 + Tailwind 4, a FastAPI side service, Prometheus + Grafana. Everything runs with
 Docker Compose.
 
@@ -35,6 +35,8 @@ Docker Compose.
    openssl rand -hex 32      # ADMIN_KEY
    openssl rand -hex 24      # POSTGRES_PASSWORD, and the same value in DB_PASSWORD
    # OPENAI_API_KEY: preferably a separate key or project, to see this app's costs apart
+   # optional, "Vérifier avec Google" (docs/DESIGN.md D-73): GEMINI_API_KEY, GOOGLE_DRIVE_FOLDER_ID, and the
+   # service account's JSON key in ./secrets/drive-sa.json (GOOGLE_DRIVE_CREDENTIALS_PATH): see below
    # GRAFANA_ADMIN_PASSWORD: optional (blank = admin)
    ```
 2. **Start** (Docker Desktop running):
@@ -74,6 +76,26 @@ Docker Compose.
    added, those already there are kept (the log says `Banque de la plateforme, … : N ajoutées`).
    To give answers, add `"answer": "AC"` (or `"a, c"`, `["A", "C"]`) to a question in the file and
    restart the backend; to add questions, drop another file in the same format there.
+6. **"Vérifier avec Google"** (optional, DESIGN.md D-73): Gemini reads a test's photos and proposes
+   the answers from the documents of one Google Drive folder. Without it the button answers that
+   Gemini isn't set up, and everything else works as before.
+   - A Gemini API key (https://aistudio.google.com/apikey) → `GEMINI_API_KEY` in `.env`.
+   - In Google Cloud: a project with the **Google Drive API** enabled, a **service account**, and a
+     JSON key for it, saved as `secrets/drive-sa.json` (`chmod 644`, so the container can read it;
+     git ignores `secrets/`). `.env`: `GOOGLE_DRIVE_CREDENTIALS_PATH=/app/secrets/drive-sa.json`.
+   - In Google Drive: share the folder with the service account's e-mail
+     (`…@….iam.gserviceaccount.com`) as a reader; the end of its URL (`…/folders/<id>`) →
+     `GOOGLE_DRIVE_FOLDER_ID`. Google Docs, PDF, Word `.docx`, text and Markdown are read; not
+     sub-folders or scanned PDFs.
+   - `docker compose up -d backend`, then index the folder, again after each change in it (as the
+     owner, or the SUPER_ADMIN):
+     ```bash
+     TOKEN=$(curl -s localhost:8180/api/auth/login -H 'Content-Type: application/json' \
+       -d '{"email":"…","password":"…"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['accessToken'])")
+     curl -s -X POST localhost:8180/api/rag/sync-drive -H "Authorization: Bearer $TOKEN"
+     ```
+     The answer counts the files added, updated, unchanged and removed, and lists those not read
+     with why. The chunks are kept in the `rag_data` volume (`/app/data/vectorstore.json`).
 
 ## Share the production build (ngrok)
 
@@ -125,7 +147,10 @@ it, recreate:
 - [ ] **`FRONT_END_URL`**: the web app's public address. It is the extra CORS origin, and login links
       are built with it.
 - [ ] **New production secrets**: `JWT_SECRET`, `ADMIN_KEY`, `POSTGRES_PASSWORD`/`DB_PASSWORD`, an
-      `OPENAI_API_KEY`, and a `GRAFANA_ADMIN_PASSWORD`. Never the local ones.
+      `OPENAI_API_KEY`, and a `GRAFANA_ADMIN_PASSWORD`. Never the local ones. For "Vérifier avec
+      Google" (optional): `GEMINI_API_KEY`, `GOOGLE_DRIVE_FOLDER_ID`, `GOOGLE_DRIVE_CREDENTIALS_PATH`, the
+      service account's key in `./secrets/`, and the `rag_data` volume plus the `./secrets` mount in the
+      production compose file (as in `docker-compose.yml`).
 - [ ] **Restrict `/actuator/**`.** It is public today (`SecurityConfig`): health details and the
       Prometheus metrics must not be reachable from the internet. Keep `/actuator/health` for the
       proxy if needed, and the rest on the internal network only.

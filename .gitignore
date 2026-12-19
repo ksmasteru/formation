@@ -2,10 +2,17 @@
 .env
 **/.env
 **/.env.local
+# the Google service account's key (D-73); the folder itself is kept so its mount exists after a clone
+secrets/*
+!secrets/.gitkeep
+# a key downloaded to the project's root by mistake (Google names them <project>-<id>.json): never committed
+/*.json
 
 # Build output and dependencies
 node_modules/
 backend/target/
+# the Drive vector store when the backend runs on the host (./mvnw spring-boot:run in backend/)
+backend/data/
 my-react-app/dist/
 __pycache__/
 *.pyc

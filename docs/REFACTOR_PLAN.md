@@ -267,7 +267,7 @@ host/port/name/user from env (today only the password comes from env; the rest i
 9. **Only one test survives C1** (`contextLoads`, which needs Postgres + Redis + an `OPENAI_API_KEY` value).
    TD-12 adds focused tests.
 10. **Spring AI 1.0.0-M6** is a milestone from `repo.spring.io/milestone`. Kept as is. Upgrading to
-    GA (renamed artifacts) is a separate task.
+    GA (renamed artifacts) is a separate task. Done on 2026-12-19: 1.1.8, for the Google GenAI starters (DESIGN.md D-73).
 
 ## 7. Code written during the PHOVA period
 

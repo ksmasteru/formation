@@ -47,6 +47,8 @@ The code says `tenant` and `Exam`.
 | Read announcements | | ✓ | ✓ | ✓ |
 | Ask the Q&A (the assistant) | | ✓ | ✓ | (hidden, D-55) |
 | Upload / delete an exam and its correction | | ✓ | ✓ | |
+| A test from photos read by Gemini with the Drive documents ("Vérifier avec Google", D-73) | | ✓ | ✓ | |
+| Sync the platform's Google Drive reference documents (`POST /api/rag/sync-drive`, D-73) | ✓ | ✓ | | |
 | Review and edit the extracted questions, re-run the extraction, publish the exam | | ✓ | ✓ | |
 | Enter, publish and edit the answer key (incl. cancelling a question) | | ✓ | ✓ | |
 | See exams | | all | all | PUBLISHED only |
@@ -355,6 +357,9 @@ technicians through a `team` table). The strip-down introduces this pattern, and
 - One global table, on purpose: `platform_question`, the platform's question bank (D-66), the same
   for every formation and written only by the import at startup. What a formation adds to it (the
   answers given in its keys) stays in its own `exam_question` / `answer_key` rows.
+- One global store, on purpose and outside the database: the chunks of the Google Drive reference
+  documents (D-73), a JSON file the same for every formation, filled only from the configured folder.
+  No formation's data goes there (its course documents stay in its own chunks).
 - Applied to the new tables:
   - `exam.tenant_id` is the current user's tenant.
   - `answer_key` has no `tenant_id`. It is reached only through an `Exam` already loaded with the
@@ -793,3 +798,45 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   `{title, now | at}` (no title: kept, for older callers). The title is still never null, so no migration and every list, report
   and notification keeps one; a test generated from the bank keeps the title typed there, changeable
   the same way. Revises rule 1, D-65's "a title, a branch…" for the upload and D-70's "with its title".
+
+### 2026-12-19 — "Vérifier avec Google" (owner's request)
+- D-73. **"Vérifier avec Google"**, beside "Terminer et lire le sujet" on a test from photos (D-70):
+  the same photos, the same steps, the same outcome (the cards, the draft key, each suggestion's
+  reason, "J'ai vérifié" before publishing), read and answered by **Google Gemini** instead of OpenAI,
+  with the **trainer's reference documents from one Google Drive folder** in the answer prompt.
+  "Terminer et lire le sujet", `QcmImageReader`, `AiAnswerService` and every other OpenAI use are
+  unchanged; "Relire les photos" still reads with OpenAI.
+  **Reading:** `GeminiPhotoReader`, one multimodal call (`gemini-2.5-flash`, the photos inline) with
+  `QcmImageReader`'s instructions and JSON. Only the schema's form differs: Spring AI hands it to the
+  Gemini SDK's `Schema`, which takes no `"type": [..., "null"]`, so a field that would be null is
+  left out instead. Same checks, marks stripped, one retry, "too long" (`MAX_TOKENS`) as with OpenAI.
+  **Answers:** `GeminiAnswerService`, 15 questions a call. For each question (its text and options as
+  the query, a batch's queries embedded together) the 3 closest Drive excerpts scoring at least 0.55,
+  at most 12 a call, go into the prompt with their file's name. An answer based on one ends with
+  "(source : <file>)" in its reason. With nothing indexed (or a failed search) Gemini answers alone,
+  and the key's warnings say so first.
+  **The Drive documents:** `POST /api/rag/sync-drive` (SUPER_ADMIN, OWNER) reads the folder
+  (`GOOGLE_DRIVE_FOLDER_ID`) with a service account's JSON key (`GOOGLE_DRIVE_CREDENTIALS_PATH`,
+  scope `drive.readonly`; the folder is shared with the account's e-mail as a reader). Read: Google
+  Docs (exported as text), PDF (PDFBox), Word `.docx` (`DocxText`), text and Markdown; not read, and
+  listed in the answer with why: other types, sub-folders, scanned PDFs (no text), files over 50 MB.
+  Each file's text is cut by `TokenTextSplitter`, embedded by `gemini-embedding-001` (768 dimensions)
+  in a few batched calls, and kept in a `SimpleVectorStore` saved as one JSON file
+  (`app.rag.vector-store-path`, the `rag_data` volume at `/app/data`), loaded at startup. A sync reads
+  again only a file whose `modifiedTime` moved, drops the chunks of a file gone from the folder, and
+  keeps a file's previous chunks when Gemini fails on its new version. One sync at a time (409).
+  **Global on purpose**, like `platform_question` (§5.1): the platform's reference documents, the
+  same for every formation, outside the database. No formation's data goes there: a formation's own
+  course documents stay in its tenant-scoped chunks and the Q&A, and the photos are never indexed.
+  Endpoint (OWNER, ASSISTANT): `POST /api/v1/exams/{id}/photos/verify-google`, the twin of `…/finish`
+  (409 when Gemini isn't configured: "utilisez « Terminer et lire le sujet »").
+  **Technical choices:** Spring AI 1.0.0-M6 → **1.1.8** (the first line with the Google GenAI
+  starters; 2.x needs Spring Boot 4), the starters renamed (`spring-ai-starter-model-openai`), the
+  Gemini Developer API key (`GEMINI_API_KEY`), never Vertex AI. Both providers' chat and embedding
+  models exist, so `GoogleAiConfig` makes the OpenAI ones `@Primary` (every existing service keeps
+  OpenAI) and adds the `geminiChatClient`. Gemini is optional: a missing or blank key becomes
+  `not-set` (`GeminiKeyDefaults`), the app starts, and the button answers that Gemini isn't set up.
+  No Tika (`spring-ai-tika-document-reader`): Tika 3 needs PDFBox 3, and the app's PDF code is
+  written for PDFBox 2. The embedding model's property is `…embedding.text.options.model`. Gemini's
+  default output limit (2048 tokens) is raised per call for the reading (32 000, no thinking) and the
+  answers (24 000).

@@ -129,11 +129,16 @@ public class ExamService {
 
     // a new run id: a result of an older run is ignored. The run starts once this transaction commits
     void startExtraction(Exam exam) {
+        startExtraction(exam, QcmExtractionService.Engine.OPENAI);
+    }
+
+    // the same, a test from photos read by the given engine (D-73: Gemini for "Vérifier avec Google")
+    void startExtraction(Exam exam, QcmExtractionService.Engine engine) {
         exam.setStatus(ExamStatus.EXTRACTING);
         exam.setExtractionError(null);
         exam.setExtractionWarnings(null);
         exam.setExtractionRun(UUID.randomUUID().toString());
-        events.publishEvent(new QcmExtractionService.Requested(exam.getId(), exam.getExtractionRun()));
+        events.publishEvent(new QcmExtractionService.Requested(exam.getId(), exam.getExtractionRun(), engine));
     }
 
     // The whole list of questions, in their new order. from: a question's number before this change,

@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -16,6 +18,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.ResponseFormat;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -54,7 +57,15 @@ public class QcmExtractionService {
     private static final Logger log = LoggerFactory.getLogger(QcmExtractionService.class);
 
     // fired by ExamService once the exam is committed with this run id
-    public record Requested(String examId, String run) {}
+    public record Requested(String examId, String run, Engine engine) {
+        public Requested(String examId, String run) {
+            this(examId, run, Engine.OPENAI);
+        }
+    }
+
+    // who reads a test from photos (D-73): OpenAI ("Terminer", "Relire les photos"), or Gemini with the
+    // Google Drive documents ("Vérifier avec Google"). Files are always read by the code or OpenAI.
+    public enum Engine { OPENAI, GOOGLE }
 
     // who read the questions: the code (standard format) or the model
     public enum Reader { FORMAT, AI }
@@ -112,6 +123,14 @@ public class QcmExtractionService {
     static final String FROM_AI = "Réponses proposées par l'IA : vérifiez chaque réponse (et son explication) avant de publier.";
     static final String NO_AI_ANSWERS = "Les réponses n'ont pas pu être proposées par l'IA : cochez-les à la main.";
     static final String FROM_HIGHLIGHTS = "Corrigé rempli depuis les surlignages du PDF : vérifiez chaque réponse.";
+    // "Vérifier avec Google" (D-73)
+    static final String READ_BY_AI = "Questions lues sur les photos par l'IA : comparez chaque carte avec sa photo.";
+    static final String READ_BY_GOOGLE = "Questions lues sur les photos par Gemini (Google) : comparez chaque carte avec sa photo.";
+    static final String FROM_GOOGLE = "Réponses proposées par Gemini (Google), à partir de vos documents Google Drive quand ils "
+        + "couvrent la question (la source est alors citée) : vérifiez chaque réponse (et son explication) avant de publier.";
+    static final String NO_DRIVE_DOCUMENTS = "Aucun document Google Drive n'est encore indexé : Gemini a répondu sans vos documents "
+        + "de référence (synchronisez le dossier : POST /api/rag/sync-drive).";
+    static final String NO_GOOGLE = "Gemini n'est pas disponible sur ce serveur : utilisez « Terminer et lire le sujet ».";
 
     private final ExamRepository examRepository;
     private final ExamQuestionRepository questionRepository;
@@ -126,12 +145,28 @@ public class QcmExtractionService {
     private final ExamImageRepository imageRepository;
     private final QcmImageReader imageReader;
     private final AiAnswerService answerService;
+    // "Vérifier avec Google" (D-73); null where it isn't wired (the unit tests' constructor)
+    private final GeminiPhotoReader geminiReader;
+    private final GeminiAnswerService geminiAnswers;
 
     public QcmExtractionService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                                 AnswerKeyRepository answerKeyRepository, FileContentRepository fileContentRepository,
                                 AnswerPdfKeyReader keyReader, ChatModel chatModel, ObjectMapper json, TransactionTemplate tx,
                                 NotificationService notificationService, ThemeService themeService,
                                 ExamImageRepository imageRepository, QcmImageReader imageReader, AiAnswerService answerService) {
+        this(examRepository, questionRepository, answerKeyRepository, fileContentRepository, keyReader, chatModel, json, tx,
+            notificationService, themeService, imageRepository, imageReader, answerService, null, null);
+    }
+
+    @Autowired
+    public QcmExtractionService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
+                                AnswerKeyRepository answerKeyRepository, FileContentRepository fileContentRepository,
+                                AnswerPdfKeyReader keyReader, ChatModel chatModel, ObjectMapper json, TransactionTemplate tx,
+                                NotificationService notificationService, ThemeService themeService,
+                                ExamImageRepository imageRepository, QcmImageReader imageReader, AiAnswerService answerService,
+                                GeminiPhotoReader geminiReader, GeminiAnswerService geminiAnswers) {
+        this.geminiReader = geminiReader;
+        this.geminiAnswers = geminiAnswers;
         this.imageRepository = imageRepository;
         this.imageReader = imageReader;
         this.answerService = answerService;
@@ -150,10 +185,14 @@ public class QcmExtractionService {
     @Async("extractionExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onRequested(Requested event) {
-        run(event.examId(), event.run());
+        run(event.examId(), event.run(), event.engine());
     }
 
     void run(String examId, String run) {
+        run(examId, run, Engine.OPENAI);
+    }
+
+    void run(String examId, String run, Engine engine) {
         Exam exam = examRepository.findById(examId).orElse(null);
         if (exam == null || !run.equals(exam.getExtractionRun()))
             return;
@@ -161,8 +200,8 @@ public class QcmExtractionService {
         try {
             List<String> topics = exam.getBranch() != null ? themeService.namesIn(exam.getTenantId(), exam.getBranch())
                 : questionRepository.findTopicsOfTenant(exam.getTenantId());
-            if (exam.getQcmFileId() == null)   // a test from photos (D-70)
-                outcome = extractImages(images(examId), topics);
+            if (exam.getQcmFileId() == null)   // a test from photos (D-70), read by OpenAI or by Gemini (D-73)
+                outcome = engine == Engine.GOOGLE ? extractImagesWithGoogle(images(examId), topics) : extractImages(images(examId), topics);
             else {
                 byte[] file = fileContentRepository.findById(exam.getQcmFileId()).map(FileContent::getData).orElse(null);
                 outcome = file == null ? Outcome.failed(UNREADABLE) : extract(file, topics);
@@ -272,13 +311,34 @@ public class QcmExtractionService {
     // the text), then AiAnswerService proposes the answers, which become the draft key. Its failure
     // leaves the questions read and the key to tick by hand
     public Outcome extractImages(List<QcmImageReader.Image> images, List<String> topics) {
+        return extractImages(images, topics, imageReader::read, answerService::suggest, READ_BY_AI, FROM_AI);
+    }
+
+    // "Vérifier avec Google" (D-73): the same steps, Gemini reading the photos, then proposing the answers
+    // from the Google Drive documents; the same outcome, saved and reviewed the same way
+    public Outcome extractImagesWithGoogle(List<QcmImageReader.Image> images, List<String> topics) {
+        if (geminiReader == null || geminiAnswers == null)
+            return Outcome.failed(NO_GOOGLE);
+        Outcome o = extractImages(images, topics, geminiReader::read, geminiAnswers::suggest, READ_BY_GOOGLE, FROM_GOOGLE);
+        if (o.error() != null || geminiAnswers.hasReferences())
+            return o;
+        List<String> keyWarnings = new ArrayList<>(o.keyWarnings());
+        keyWarnings.add(0, NO_DRIVE_DOCUMENTS);
+        return new Outcome(o.questions(), o.warnings(), o.error(), o.reader(), o.key(), o.keySource(), keyWarnings, o.suggestions());
+    }
+
+    // a test from photos, read (with one retry) then answered by the given engine
+    private Outcome extractImages(List<QcmImageReader.Image> images, List<String> topics,
+                                  BiFunction<List<QcmImageReader.Image>, List<String>, QcmImageReader.Result> reader,
+                                  Function<List<Extracted>, Map<Integer, AiAnswerService.Suggestion>> answers,
+                                  String readBy, String answeredBy) {
         if (images.isEmpty())
             return Outcome.failed(NO_IMAGES);
         List<Extracted> questions = List.of();
         List<String> errors = List.of();
         List<String> warnings = new ArrayList<>();
         for (int attempt = 1; attempt <= 2; attempt++) {
-            QcmImageReader.Result read = imageReader.read(images, topics);
+            QcmImageReader.Result read = reader.apply(images, topics);
             if (read.truncated())
                 return new Outcome(List.of(), List.of(), TOO_LONG_IMAGES, Reader.AI, List.of(), KeySource.NONE, List.of());
             List<String> removed = new ArrayList<>();
@@ -294,11 +354,11 @@ public class QcmExtractionService {
             return new Outcome(List.of(), List.of(), "Les questions n'ont pas pu être lues sur les photos : "
                 + String.join(" ", errors.subList(0, Math.min(errors.size(), 5))) + " Reprenez les photos plus nettes, bien à plat.",
                 Reader.AI, List.of(), KeySource.NONE, List.of());
-        warnings.add(0, "Questions lues sur les photos par l'IA : comparez chaque carte avec sa photo.");
+        warnings.add(0, readBy);
 
         Map<Integer, AiAnswerService.Suggestion> suggestions;
         try {
-            suggestions = answerService.suggest(questions);
+            suggestions = answers.apply(questions);
         } catch (RuntimeException e) {
             log.warn("answer suggestion failed", e);
             return new Outcome(questions, warnings, null, Reader.AI, List.of(), KeySource.NONE, List.of(NO_AI_ANSWERS));
@@ -307,7 +367,7 @@ public class QcmExtractionService {
             return new Outcome(questions, warnings, null, Reader.AI, List.of(), KeySource.NONE, List.of(NO_AI_ANSWERS));
         List<KeyDraft> key = suggestions.entrySet().stream()
             .map(e -> new KeyDraft(e.getKey(), e.getValue().letters(), false)).toList();
-        List<String> keyWarnings = new ArrayList<>(List.of(FROM_AI));
+        List<String> keyWarnings = new ArrayList<>(List.of(answeredBy));
         for (int no : AiAnswerService.missing(questions.size(), suggestions))
             keyWarnings.add("Question " + no + " : pas de réponse proposée par l'IA, cochez-la à la main.");
         return new Outcome(questions, warnings, null, Reader.AI, key, KeySource.AI, keyWarnings, suggestions);
