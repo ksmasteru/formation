@@ -41,8 +41,8 @@ public class Exam extends TenantOwned {
     @Column(nullable = false)
     private String title;
 
-    // the test PDF students may open (files, kind QCM)
-    @Column(name = "qcm_file_id", nullable = false)
+    // the test file (files, kind QCM); null for a test made from photos (exam_image, D-70)
+    @Column(name = "qcm_file_id")
     private String qcmFileId;
 
     // the answer PDF (files, kind CORRECTION): the key's source and the correction document

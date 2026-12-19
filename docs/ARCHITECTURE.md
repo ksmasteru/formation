@@ -26,8 +26,8 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 | Package | Contents |
 |---|---|
-| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV; the Students tab: `/api/v1/students`, `/api/v1/students/{id}/results`) |
-| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` (the reading of a PDF or a Word file (`DocxText`): the standard format by `QcmFormat`, any other layout by the model, `QcmText` for both), `AnswerPdfKeyReader` (key from yellow highlights), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
+| `controller/` | `AuthController` (`/api/auth/**`), `UserController` (`/api/v1/users`), `MemberController` (`/api/v1/members`), `FormationController` (`/api/admin/formations`), `DocumentController` (`/api/v1/files`), `AskController` (`/api/v1/ask`), `ExamController` (`/api/v1/exams`), `ExamImageController` (a test from photos, D-70), `AnswerKeyController` (`/api/v1/exams/{id}/key`), `AttemptController` (submissions, practice, reports, progress), `ResultsController` (results, analytics, CSV; the Students tab: `/api/v1/students`, `/api/v1/students/{id}/results`) |
+| `services/` | `UserService`, `MemberService`, `FormationService`, `DocumentService`, `IngestionService`, `ChunkingService`, `AskService`, `AnalysisServiceClient`, `CustomUserDetailsService`; exams: `ExamService`, `QcmExtractionService` (the reading of a PDF or a Word file (`DocxText`): the standard format by `QcmFormat`, any other layout by the model, `QcmText` for both), `AnswerPdfKeyReader` (key from yellow highlights), `ExamImageService` + `QcmImageReader` + `AiAnswerService` (a test from photos read by a vision model, its answers proposed by the AI, D-70), `AnswerKeyService`, `AttemptService`, `ResultsService` + `Reports`, `GradingService`, `RegradeService`, `AnswerNormaliser` |
 | `security/` | `JwtService`, `JwtAuthenticationFilter`, `AuthUser`, `CurrentUser`, refresh tokens (`RefreshToken*`), login links (`LoginLink*`) |
 | `config/` | `SecurityConfig`, `RateLimiter`, `PasswordChangeInterceptor`, `WebMvcConfig`, `AsyncConfig`, `RedisCacheConfig`, `CacheResetOnStartup`, `AnalysisServiceHealthIndicator` |
 | `model/` | entities `Tenant`, `User`, `FileEntity`, `FileContent`, `DocumentChunks`, `AskInteraction`, `Exam`, `ExamQuestion`, `AnswerKey`, `Submission`, `PracticeAttempt`; superclasses `TenantOwned`, `BaseAttempt`; DTOs `AccountForms`, `ExamForms`, `ResultForms`, `FileResponse`, `AuthResponse`, `AiResponse`, `AskRequest`, `LoginLinkResponse`; enums `UserRole`, `FileKind`, `AskOutcome`, `Verdict`, `ExamStatus`, `AttemptStatus` |
@@ -59,6 +59,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 | `GET /api/v1/bank`, `GET /api/v1/bank/themes/{id}`, `POST /api/v1/bank/generate` | OWNER, ASSISTANT | the question bank by branch and theme, a test generated from it, per theme or mixed (D-65) |
 | `GET /api/v1/bank/unclassified`, `POST /api/v1/bank/questions/classify` | OWNER, ASSISTANT | the bank's unclassified questions, one by one; one put in a branch and theme by hand, with its copies in the formation's tests (D-65) |
 | `GET /api/v1/bank/platform/{branch}?q=&page=&size=` | OWNER, ASSISTANT | the platform's bank (D-66), a branch's questions not already in the formation's own bank, with the answer the formation gave them, else the platform's; `generate` takes `picks [{themeId, count}]` and `platformPicks [{branch, count}]`, or `mixed {branches: [{branch, themeIds, platform, count}]}` (a count per branch) |
+| `POST /api/v1/exams/photos`, `POST`/`GET`/`DELETE /api/v1/exams/{id}/photos[/{page}]`, `POST …/photos/finish` | OWNER, ASSISTANT | a test from photos: collected until "Terminer", then read and its answers proposed (D-70) |
 | `POST /api/v1/exams/{id}/classify` | OWNER, ASSISTANT | a whole test's questions put in a branch and their themes (D-65) |
 | `POST /api/v1/exams/{id}/publish`, `PUT /api/v1/exams/{id}/results` | OWNER, ASSISTANT | when the results go out: now or at a date (D-64); `ResultsReleaseJob` releases them every minute |
 | `GET /api/v1/notifications`, `…/unread`, `POST …/{id}/read`, `POST …/read-all` | members of a formation | the caller's own notifications (D-60) |
@@ -91,7 +92,7 @@ The Java package keeps DocuMind's name (`com.docuMind`, decision TD-11).
 
 ### 2.3 Data
 
-The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`, … `V10__platform_bank.sql`) and
+The schema is created by **Flyway** (`backend/src/main/resources/db/migration/`: `V1__baseline.sql`, `V2__exams.sql`, … `V13__exam_images.sql`) and
 checked by Hibernate at startup (`ddl-auto=validate`). An entity change needs a new migration.
 
 | Table | Notes |
@@ -160,7 +161,7 @@ made by `ReportPdfWriter` on the server, D-67), `PracticePage` (/entrainement, "
 `ProgressPage` (/progression). Trainer and assistants: `Students` (/etudiants) and `StudentPage` (/etudiants/:id: a
 student's tests and copies), `ReviewTests` (/resultats, the "Tests" tab: the published tests, then
 `ExamResults` /resultats/:id and a copy /resultats/:id/:studentId; the drafts to check on top), `StaffExams`
-(/tests, "Importer des tests": upload only, with a branch and a theme), `QuestionBank` (/tests/banque),
+(/tests, "Importer des tests": upload only, with a branch and a theme; a file or photos, `PhotoExam` collecting them, D-70), `QuestionBank` (/tests/banque),
 `GenerateTest` (/tests/generer), `ExamEditor`
 (/tests/:id: each question with its ticked answer next to the PDF, "J'ai vérifié" before publishing), `ExamResults` (/tests/:id/resultats), `Dashboard`
 (/tableau-de-bord). PDFs are shown with react-pdf (`PdfPages`), fetched with the bearer token.

@@ -527,6 +527,8 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   add transcription errors ("Sècheresse" for "Sécheresse" after 2 pages), misread highlighted answers,
   and cost about 37 times more. The safeguard is the trainer's review of the draft next to the
   original PDF before "Publier le test". Scanned PDFs still fail with the §4.1 message.
+  **Revised by D-70** (2026-12-19): a test can now be made from photos of its pages, read by a vision
+  model, because a trainer often has only the paper; PDFs and Word files keep the text path.
 - D-38. Questions keep the PDF's order and are numbered 1..n by the app; the printed number is kept
   (`exam_question.source_no`) and shown next to it. Gaps or repeats in the printed numbers are review
   warnings, not failures (the real sample skips n° 15).
@@ -734,3 +736,33 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   /api/v1/practice/{attemptId}/corrections` give them back when the page is reopened. **Revises rule
   3** (the owner's choice): a student who has not sent their copy can see a question's answer when
   the key is out, at the price of that question's answer being frozen.
+
+### 2026-12-19 — a test from photos, with the answers proposed by the AI (owner's request)
+- D-70. **"Photos du sujet"**, beside the file upload on "Importer des tests": the trainer (or an
+  assistant) creates the test with its title, branch and theme, then **adds the photos of its pages,
+  in order, as many times as needed** (camera or gallery, several at once, a bad one removed; the
+  following pages move up), and nothing is read until **"Terminer et lire le sujet"**. The test waits
+  in a new status, **COLLECTING** (V13), listed with the drafts; the trainer can leave and come back.
+  At most 20 photos; JPEG, PNG or WebP recognised by their bytes (an iPhone HEIC is refused with what
+  to do); the browser shrinks each photo to 2000 px before sending it. The photos are files of kind
+  QCM (`exam_image`, page order): never chunked, never in the Q&A, staff only, deleted with the test.
+  Such a test has no test file (`exam.qcm_file_id` is now nullable).
+  **Reading:** `QcmImageReader` sends every photo in one call to a vision model (`gpt-4o`,
+  `app.exam-images.vision-model`) with the strict JSON schema of the text reading plus `unreadable`
+  per question (a "Question N : difficile à lire sur la photo (…)" warning on its card); handwritten
+  ticks and circled answers are ignored; marks stripped and one retry as for the text (D-49).
+  **Answers:** a second call, `AiAnswerService` (`gpt-4o`, `app.exam-images.answer-model`, 30
+  questions a call), proposes the correct letters and a one- or two-sentence reason in French for
+  each question, on the questions' text alone for now; **later it answers from the formation's
+  courses (RAG) behind the same method**. Its letters fill the **draft key**; a letter beyond a
+  question's options drops that suggestion; a failed call leaves the questions and a warning to tick
+  the key by hand. The suggestion and its reason stay on the question (`exam_question.ai_letters`,
+  `ai_explanation`, staff only; they follow the question when the list is edited, unless its options
+  no longer have those letters) and show on its card ("Réponse proposée par l'IA : B", "· vous l'avez
+  modifiée" once the ticks differ). The trainer reviews the cards next to the photos, ticks "J'ai
+  vérifié", then publishes as for any test: **the AI never publishes an answer**. "Relire les photos"
+  reads them again; "Autre fichier" is not offered for such a test.
+  Endpoints (OWNER, ASSISTANT): `POST /api/v1/exams/photos` `{title, branch?, theme?}`, `POST
+  /api/v1/exams/{id}/photos` (multipart `file`, the next page), `DELETE /api/v1/exams/{id}/photos/{page}`,
+  `POST /api/v1/exams/{id}/photos/finish`, `GET /api/v1/exams/{id}/photos/{page}`; adding or removing
+  a photo after "Terminer" is a 409. **Revises D-37.**

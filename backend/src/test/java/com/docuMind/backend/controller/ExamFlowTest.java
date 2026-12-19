@@ -1336,6 +1336,80 @@ class ExamFlowTest {
         assertThat(count("select count(*) from answer_key where exam_id = ?", exam)).isZero();
     }
 
+    // ---- a test from photos (D-70) ----
+
+    static ChatResponse modelReply(String text) {
+        return new ChatResponse(List.of(new Generation(new AssistantMessage(text),
+            ChatGenerationMetadata.builder().finishReason("STOP").build())));
+    }
+
+    static MockMultipartFile photo(String name) {
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10, 'J', 'F', 'I', 'F'};
+        return new MockMultipartFile("file", name, "image/jpeg", jpeg);
+    }
+
+    @Test
+    void aTestIsMadeFromPhotosSentUntilFinishedWithTheAnswersProposedByTheAi() throws Exception {
+        when(chatModel.call(any(Prompt.class))).thenReturn(
+            modelReply("""
+                {"questions": [
+                  {"sourceNo": 1, "context": null, "stem": "Q1 ?", "options": ["a1", "b1", "c1"], "topic": "Hydratation", "unreadable": null},
+                  {"sourceNo": 2, "context": null, "stem": "Q2 ?", "options": ["a2", "b2"], "topic": null, "unreadable": "option B floue"}]}"""),
+            modelReply("""
+                {"answers": [{"no": 1, "letters": ["C", "A"], "explanation": "Parce que."},
+                             {"no": 2, "letters": ["B"], "explanation": "Évident."}]}"""));
+
+        String exam = id(as(ownerA, post("/api/v1/exams/photos").contentType(MediaType.APPLICATION_JSON)
+            .content("{\"title\": \"Concours photographié\", \"branch\": \"COMMUN\"}"))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("COLLECTING"))
+            .andExpect(jsonPath("$.testFile").value("IMAGES")).andExpect(jsonPath("$.images").value(0)));
+        // students and other formations see nothing; "Terminer" needs a photo
+        as(studentA1, post("/api/v1/exams/" + exam + "/photos/finish")).andExpect(status().isForbidden());
+        as(ownerB, multipart("/api/v1/exams/" + exam + "/photos").file(photo("p.jpg"))).andExpect(status().isNotFound());
+        as(ownerA, post("/api/v1/exams/" + exam + "/photos/finish")).andExpect(status().isBadRequest());
+
+        // three photos, one removed: the next moves up; a PDF is not a photo
+        for (String p : new String[] { "p1.jpg", "p2.jpg", "p3.jpg" })
+            as(assistantA, multipart("/api/v1/exams/" + exam + "/photos").file(photo(p))).andExpect(status().isOk());
+        as(ownerA, multipart("/api/v1/exams/" + exam + "/photos").file(pdf("x.pdf"))).andExpect(status().isBadRequest());
+        as(ownerA, delete("/api/v1/exams/" + exam + "/photos/1")).andExpect(jsonPath("$.images").value(2));
+        assertThat(count("select count(*) from files where tenant_id = ?", tenantA)).isEqualTo(2);
+        as(ownerA, get("/api/v1/exams/" + exam + "/photos/2")).andExpect(status().isOk())
+            .andExpect(content().contentType("image/jpeg"));
+        as(ownerA, get("/api/v1/exams/" + exam + "/photos/3")).andExpect(status().isNotFound());
+        as(ownerA, get("/api/v1/exams/" + exam + "/test-pdf")).andExpect(status().isNotFound());
+        // the questions can't be edited, nor published, before the end
+        as(ownerA, put("/api/v1/exams/" + exam + "/questions").contentType(MediaType.APPLICATION_JSON).content(QUESTIONS))
+            .andExpect(status().isConflict());
+
+        as(ownerA, post("/api/v1/exams/" + exam + "/photos/finish")).andExpect(jsonPath("$.status").value("EXTRACTING"));
+        waitForReading(exam);
+        as(ownerA, multipart("/api/v1/exams/" + exam + "/photos").file(photo("late.jpg"))).andExpect(status().isConflict());
+
+        // the questions read, the AI's answers as the draft key and on each card, for the trainer to check
+        as(ownerA, get("/api/v1/exams/" + exam)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.questions.length()").value(2))
+            .andExpect(jsonPath("$.questions[0].aiLetters").value("AC"))
+            .andExpect(jsonPath("$.questions[0].aiExplanation").value("Parce que."))
+            .andExpect(jsonPath("$.questions[0].theme.name").value("Hydratation"))
+            .andExpect(jsonPath("$.warnings[?(@ =~ /Question 2 : difficile à lire.*/)]").exists())
+            .andExpect(jsonPath("$.warnings[?(@ =~ /Réponses proposées par l'IA.*/)]").exists());
+        as(ownerA, get("/api/v1/exams/" + exam + "/key")).andExpect(jsonPath("$.rows.length()").value(2))
+            .andExpect(jsonPath("$.rows[0].correctOptions").value("AC"));
+
+        // a text fix keeps the AI's hint on its question; the trainer's key is what counts
+        as(ownerA, put("/api/v1/exams/" + exam + "/questions").contentType(MediaType.APPLICATION_JSON).content("""
+            {"questions": [{"from": 2, "stem": "Q2 corrigée ?", "options": ["a2", "b2"]},
+                           {"from": 1, "stem": "Q1 ?", "options": ["a1", "b1", "c1"]}]}""")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.questions[0].aiLetters").value("B"))
+            .andExpect(jsonPath("$.questions[1].aiLetters").value("AC"));
+        as(studentA1, get("/api/v1/exams/" + exam)).andExpect(status().isNotFound());
+
+        // deleted with its photos
+        as(ownerA, delete("/api/v1/exams/" + exam)).andExpect(status().isNoContent());
+        assertThat(count("select count(*) from files where tenant_id = ?", tenantA)).isZero();
+    }
+
     // ---- helpers ----
 
     Member member(String tenantId, UserRole role) {

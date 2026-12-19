@@ -24,10 +24,12 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.docuMind.backend.model.AnswerKey;
 import com.docuMind.backend.model.Exam;
+import com.docuMind.backend.model.ExamImage;
 import com.docuMind.backend.model.ExamQuestion;
 import com.docuMind.backend.model.FileContent;
 import com.docuMind.backend.model.enums.ExamStatus;
 import com.docuMind.backend.repository.AnswerKeyRepository;
+import com.docuMind.backend.repository.ExamImageRepository;
 import com.docuMind.backend.repository.ExamQuestionRepository;
 import com.docuMind.backend.repository.ExamRepository;
 import com.docuMind.backend.repository.FileContentRepository;
@@ -44,7 +46,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 // The draft key comes from the RÉPONSES section, else from the answer PDF already uploaded, else from
 // highlights in this PDF (D-50). The exam goes EXTRACTING -> DRAFT, or EXTRACTION_FAILED with a reason
 // in French. A result is saved only if the exam still waits for this run (a re-run or a deletion
-// meanwhile wins).
+// meanwhile wins). A test from photos (D-70) has no file: its images are read by a vision model
+// (QcmImageReader) and its draft key is proposed by AiAnswerService, for the trainer to check.
 @Service
 public class QcmExtractionService {
 
@@ -57,12 +60,19 @@ public class QcmExtractionService {
     public enum Reader { FORMAT, AI }
 
     // where the draft key comes from (the answer PDF uploaded apart wins over HIGHLIGHTS, see save)
-    public enum KeySource { NONE, ANSWERS_SECTION, HIGHLIGHTS }
+    public enum KeySource { NONE, ANSWERS_SECTION, HIGHLIGHTS, AI }
 
     // what a run gives: questions, warnings and a draft key, or the reason it failed. keyWarnings go
     // with the key: shown only if that key is the one used
+    // suggestions: the AI's answer and reason per question number (KeySource.AI only)
     public record Outcome(List<Extracted> questions, List<String> warnings, String error, Reader reader,
-                          List<KeyDraft> key, KeySource keySource, List<String> keyWarnings) {
+                          List<KeyDraft> key, KeySource keySource, List<String> keyWarnings,
+                          Map<Integer, AiAnswerService.Suggestion> suggestions) {
+        public Outcome(List<Extracted> questions, List<String> warnings, String error, Reader reader,
+                       List<KeyDraft> key, KeySource keySource, List<String> keyWarnings) {
+            this(questions, warnings, error, reader, key, keySource, keyWarnings, Map.of());
+        }
+
         static Outcome failed(String error) {
             return new Outcome(List.of(), List.of(), error, null, List.of(), KeySource.NONE, List.of());
         }
@@ -97,6 +107,10 @@ public class QcmExtractionService {
     static final String CRASHED = "La lecture du sujet a échoué. Relancez-la, ou saisissez les questions à la main.";
     static final String NO_KEY = "Ce PDF n'a pas de section RÉPONSES : cochez les bonnes réponses à la main, "
         + "ou déposez le PDF corrigé surligné.";
+    static final String NO_IMAGES = "Aucune photo n'a été envoyée pour ce test.";
+    static final String TOO_LONG_IMAGES = "Trop de questions pour une seule lecture : faites un test par groupe de pages.";
+    static final String FROM_AI = "Réponses proposées par l'IA : vérifiez chaque réponse (et son explication) avant de publier.";
+    static final String NO_AI_ANSWERS = "Les réponses n'ont pas pu être proposées par l'IA : cochez-les à la main.";
     static final String FROM_HIGHLIGHTS = "Corrigé rempli depuis les surlignages du PDF : vérifiez chaque réponse.";
 
     private final ExamRepository examRepository;
@@ -109,11 +123,18 @@ public class QcmExtractionService {
     private final TransactionTemplate tx;
     private final NotificationService notificationService;
     private final ThemeService themeService;
+    private final ExamImageRepository imageRepository;
+    private final QcmImageReader imageReader;
+    private final AiAnswerService answerService;
 
     public QcmExtractionService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                                 AnswerKeyRepository answerKeyRepository, FileContentRepository fileContentRepository,
                                 AnswerPdfKeyReader keyReader, ChatModel chatModel, ObjectMapper json, TransactionTemplate tx,
-                                NotificationService notificationService, ThemeService themeService) {
+                                NotificationService notificationService, ThemeService themeService,
+                                ExamImageRepository imageRepository, QcmImageReader imageReader, AiAnswerService answerService) {
+        this.imageRepository = imageRepository;
+        this.imageReader = imageReader;
+        this.answerService = answerService;
         this.themeService = themeService;
         this.notificationService = notificationService;
         this.examRepository = examRepository;
@@ -138,10 +159,14 @@ public class QcmExtractionService {
             return;
         Outcome outcome;
         try {
-            byte[] file = fileContentRepository.findById(exam.getQcmFileId()).map(FileContent::getData).orElse(null);
-            outcome = file == null ? Outcome.failed(UNREADABLE)
-                : extract(file, exam.getBranch() != null ? themeService.namesIn(exam.getTenantId(), exam.getBranch())
-                    : questionRepository.findTopicsOfTenant(exam.getTenantId()));
+            List<String> topics = exam.getBranch() != null ? themeService.namesIn(exam.getTenantId(), exam.getBranch())
+                : questionRepository.findTopicsOfTenant(exam.getTenantId());
+            if (exam.getQcmFileId() == null)   // a test from photos (D-70)
+                outcome = extractImages(images(examId), topics);
+            else {
+                byte[] file = fileContentRepository.findById(exam.getQcmFileId()).map(FileContent::getData).orElse(null);
+                outcome = file == null ? Outcome.failed(UNREADABLE) : extract(file, topics);
+            }
         } catch (RuntimeException e) {
             log.warn("extraction of exam {} failed", examId, e);
             outcome = Outcome.failed(CRASHED);
@@ -232,6 +257,62 @@ public class QcmExtractionService {
         return new Outcome(questions, warnings, null, reader, List.of(), KeySource.NONE, List.of());
     }
 
+    private List<QcmImageReader.Image> images(String examId) {
+        List<QcmImageReader.Image> out = new ArrayList<>();
+        for (ExamImage image : imageRepository.findByExamIdOrderByPageNo(examId)) {
+            byte[] data = fileContentRepository.findById(image.getFileId()).map(FileContent::getData).orElse(null);
+            String type = data == null ? null : ImageFiles.typeOf(data);
+            if (type != null)
+                out.add(new QcmImageReader.Image(data, type));
+        }
+        return out;
+    }
+
+    // A test from photos (D-70): the vision model reads the questions (validated with one retry, like
+    // the text), then AiAnswerService proposes the answers, which become the draft key. Its failure
+    // leaves the questions read and the key to tick by hand
+    public Outcome extractImages(List<QcmImageReader.Image> images, List<String> topics) {
+        if (images.isEmpty())
+            return Outcome.failed(NO_IMAGES);
+        List<Extracted> questions = List.of();
+        List<String> errors = List.of();
+        List<String> warnings = new ArrayList<>();
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            QcmImageReader.Result read = imageReader.read(images, topics);
+            if (read.truncated())
+                return new Outcome(List.of(), List.of(), TOO_LONG_IMAGES, Reader.AI, List.of(), KeySource.NONE, List.of());
+            List<String> removed = new ArrayList<>();
+            questions = read.questions() == null ? List.of() : QcmText.clean(read.questions(), removed);
+            errors = read.questions() == null ? List.of(read.error()) : QcmText.errors(questions);
+            warnings = new ArrayList<>(read.warnings());
+            warnings.addAll(removed);
+            if (errors.isEmpty())
+                break;
+            log.info("photo reading attempt {} invalid: {}", attempt, errors);
+        }
+        if (!errors.isEmpty())
+            return new Outcome(List.of(), List.of(), "Les questions n'ont pas pu être lues sur les photos : "
+                + String.join(" ", errors.subList(0, Math.min(errors.size(), 5))) + " Reprenez les photos plus nettes, bien à plat.",
+                Reader.AI, List.of(), KeySource.NONE, List.of());
+        warnings.add(0, "Questions lues sur les photos par l'IA : comparez chaque carte avec sa photo.");
+
+        Map<Integer, AiAnswerService.Suggestion> suggestions;
+        try {
+            suggestions = answerService.suggest(questions);
+        } catch (RuntimeException e) {
+            log.warn("answer suggestion failed", e);
+            return new Outcome(questions, warnings, null, Reader.AI, List.of(), KeySource.NONE, List.of(NO_AI_ANSWERS));
+        }
+        if (suggestions.isEmpty())
+            return new Outcome(questions, warnings, null, Reader.AI, List.of(), KeySource.NONE, List.of(NO_AI_ANSWERS));
+        List<KeyDraft> key = suggestions.entrySet().stream()
+            .map(e -> new KeyDraft(e.getKey(), e.getValue().letters(), false)).toList();
+        List<String> keyWarnings = new ArrayList<>(List.of(FROM_AI));
+        for (int no : AiAnswerService.missing(questions.size(), suggestions))
+            keyWarnings.add("Question " + no + " : pas de réponse proposée par l'IA, cochez-la à la main.");
+        return new Outcome(questions, warnings, null, Reader.AI, key, KeySource.AI, keyWarnings, suggestions);
+    }
+
     // the model's reading, validated with one retry
     private Outcome readWithModel(QcmText.Filtered filtered, List<String> topics) {
         List<Extracted> questions = List.of();
@@ -306,13 +387,14 @@ public class QcmExtractionService {
                 return;
             }
             List<ExamQuestion> questions = asEntities(examId, outcome.questions());
+            outcome.suggestions().forEach((no, s) -> questions.get(no - 1).setAiSuggestion(s.letters(), s.explanation()));
             classify(exam, questions);
             questionRepository.deleteAllOfExam(examId);
             answerKeyRepository.deleteAllOfExam(examId);
             questionRepository.saveAll(questions);
             List<String> warnings = new ArrayList<>(outcome.warnings());
             // the RÉPONSES section, else the answer PDF uploaded apart, else this PDF's highlights
-            if (outcome.keySource() == KeySource.ANSWERS_SECTION || (outcome.keySource() == KeySource.HIGHLIGHTS
+            if (outcome.keySource() == KeySource.ANSWERS_SECTION || outcome.keySource() == KeySource.AI || (outcome.keySource() == KeySource.HIGHLIGHTS
                     && exam.getCorrectionFileId() == null)) {
                 answerKeyRepository.saveAll(outcome.key().stream()
                     .map(k -> new AnswerKey(examId, k.questionNo(), k.letters(), k.cancelled())).toList());
@@ -320,6 +402,8 @@ public class QcmExtractionService {
             }
             else if (exam.getCorrectionFileId() != null)
                 warnings.addAll(draftKeyFromAnswerPdf(examId, exam.getCorrectionFileId(), questions));
+            else if (exam.getQcmFileId() == null)
+                warnings.addAll(outcome.keyWarnings());   // photos: why the AI proposed nothing
             else
                 warnings.add(NO_KEY);
             exam.setStatus(ExamStatus.DRAFT);

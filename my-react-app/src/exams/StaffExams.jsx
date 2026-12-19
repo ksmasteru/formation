@@ -1,11 +1,12 @@
 // The "Importer des tests" tab (DESIGN.md rule 1, D-65): only for bringing questions in. A new test from
 // one file, a PDF or a Word file (D-53), ideally in the standard format with its RÉPONSES section (D-48),
 // in a branch and, for the questions the file doesn't label, a theme: every question lands in the
-// question bank in its branch and theme. From here too: the bank, and a test generated from it. The
+// question bank in its branch and theme. Or from photos of the pages (D-70): the test is created, then
+// its page sends the photos until "Terminer"; the AI reads them and proposes the answers. From here too: the bank, and a test generated from it. The
 // tests themselves (drafts to check, published ones) are in the "Tests" tab.
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Database, FileText, FileUp, LoaderCircle, Shuffle } from "lucide-react";
+import { Camera, Database, FileText, FileUp, LoaderCircle, Shuffle } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
 import { ErrorBanner, PageHeader } from "../components/page";
@@ -22,6 +23,8 @@ export default function StaffExams() {
     const [branch, setBranch] = useState("COMMUN");
     const [theme, setTheme] = useState("");
     const [file, setFile] = useState(null);
+    // "file": a PDF or a Word file; "photos": photos of the pages, sent on the test's page (D-70)
+    const [source, setSource] = useState("file");
     const [sending, setSending] = useState(false);
     const pdfInput = useRef(null);
     const wordInput = useRef(null);
@@ -30,6 +33,16 @@ export default function StaffExams() {
         ev.preventDefault();
         setSending(true);
         setError(null);
+        if (source === "photos") {
+            try {
+                const { data } = await apiClient.post("/api/v1/exams/photos", { title: title.trim(), branch, theme: theme.trim() || null });
+                navigate(`/tests/${data.id}`);
+            } catch (e) {
+                setError(serverMessage(e, "Le test n'a pas pu être créé."));
+                setSending(false);
+            }
+            return;
+        }
         const form = new FormData();
         form.append("title", title.trim());
         form.append("branch", branch);
@@ -47,8 +60,16 @@ export default function StaffExams() {
     return (
         <Layout active="tests" wide>
             <PageHeader title="Importer des tests"
-                subtitle="Un test en PDF ou en Word, avec sa section RÉPONSES : chaque question rejoint la banque de questions, dans sa branche et son thème. Vous la vérifiez ensuite avant de publier." />
+                subtitle="Un test en PDF ou en Word avec sa section RÉPONSES, ou des photos de ses pages : chaque question rejoint la banque de questions, dans sa branche et son thème. Vous la vérifiez ensuite avant de publier." />
             <form onSubmit={create} className="mt-6 space-y-4 rounded-lg border bg-card p-4">
+                <div className="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Source du test">
+                    {[["file", "Fichier PDF ou Word", FileText], ["photos", "Photos du sujet", Camera]].map(([value, label, Icon]) => (
+                        <button key={value} type="button" aria-pressed={source === value} onClick={() => { setSource(value); setError(null); }}
+                            className={`flex items-center gap-1.5 rounded px-3 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring ${source === value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
+                            <Icon className="size-4" aria-hidden="true" />{label}
+                        </button>
+                    ))}
+                </div>
                 <label className="block text-sm">
                     <span className="text-muted-foreground">Titre</span>
                     <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="Concours blanc n°3"
@@ -61,6 +82,21 @@ export default function StaffExams() {
                         sert pour celles qui n'en ont pas. Chaque question se reclasse ensuite sur la page du test.
                     </p>
                 </div>
+                {source === "photos" ? (
+                    <div className="space-y-3">
+                        <p className="text-sm text-muted-foreground">
+                            Créez le test, puis ajoutez les photos des pages dans l'ordre (appareil photo ou galerie), autant de fois que nécessaire,
+                            et appuyez sur « Terminer ». L'IA lit alors les questions et propose une réponse à chacune, avec son explication :
+                            vous vérifiez chaque question et chaque réponse avant de publier.
+                        </p>
+                        <div className="flex justify-end">
+                            <Button type="submit" disabled={!title.trim() || sending}>
+                                {sending ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Camera aria-hidden="true" />}Créer et ajouter les photos
+                            </Button>
+                        </div>
+                        {error && <ErrorBanner message={error} />}
+                    </div>
+                ) : (<>
                 <div className="flex flex-wrap items-center gap-2">
                     <input ref={pdfInput} type="file" accept={PDF_TYPES} className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
                     <input ref={wordInput} type="file" accept={WORD_TYPES} className="sr-only" onChange={(e) => { setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
@@ -74,6 +110,7 @@ export default function StaffExams() {
                 <p className="text-xs text-muted-foreground">Word : un fichier .docx (un ancien .doc s'enregistre en .docx depuis Word). Les PDF scannés ne sont pas encore lus.</p>
                 {error && <ErrorBanner message={error} />}
                 <FormatHelp />
+                </>)}
             </form>
 
             {/* what the bank allows: see its questions by theme, and make a test from them */}

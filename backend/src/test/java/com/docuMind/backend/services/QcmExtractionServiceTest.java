@@ -37,7 +37,7 @@ class QcmExtractionServiceTest {
     final ChatModel chat = mock(ChatModel.class);
     final QcmExtractionService service = new QcmExtractionService(mock(ExamRepository.class),
         mock(ExamQuestionRepository.class), mock(AnswerKeyRepository.class), mock(FileContentRepository.class),
-        new AnswerPdfKeyReader(), chat, new ObjectMapper(), null, null, null);
+        new AnswerPdfKeyReader(), chat, new ObjectMapper(), null, null, null, null, null, null);
 
     static ChatResponse reply(String json, String finish) {
         return new ChatResponse(List.of(new Generation(new AssistantMessage(json),

@@ -70,7 +70,7 @@ class DemoExamTest {
         ChatModel chat = mock(ChatModel.class);
         QcmExtractionService reader = new QcmExtractionService(mock(ExamRepository.class), mock(ExamQuestionRepository.class),
             mock(AnswerKeyRepository.class), mock(FileContentRepository.class), new AnswerPdfKeyReader(), chat,
-            new ObjectMapper(), null, null, null);
+            new ObjectMapper(), null, null, null, null, null, null);
 
         QcmExtractionService.Outcome outcome = reader.extract(DemoExam.pdf(), List.of());
 

@@ -3,11 +3,13 @@
 // checks both, corrects any mistake (text, options, the ticked answers, a cancelled question), ticks
 // "J'ai vérifié", then "Publier le test", choosing when the results go out (D-64: required once the key
 // is complete, else on the Résultats card when it is). A PDF with the answers
-// highlighted in yellow can still fill the key instead (D-50).
+// highlighted in yellow can still fill the key instead (D-50). A test from photos (D-70) first collects
+// its photos (PhotoCollector), then shows them next to the cards, each card with the answer the AI
+// proposed and why, for the trainer to confirm or correct.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-    ArrowDown, ArrowLeft, ArrowUp, Ban, ChartColumn, CircleCheck, Download, FileUp, LoaderCircle, Lock, Plus, RotateCw, Save, Send, Trash2,
+    ArrowDown, ArrowLeft, ArrowUp, Ban, ChartColumn, CircleCheck, Download, FileUp, LoaderCircle, Lock, Plus, RotateCw, Save, Send, Sparkles, Trash2,
     TriangleAlert, X,
 } from "lucide-react";
 import Layout from "../Layout";
@@ -21,6 +23,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { BranchThemeFields, ThemeChips, ThemeTagger } from "../components/themes";
 import { useThemes } from "../lib/themes";
 import { plural, serverMessage } from "../lib/format";
+import { PhotoCollector, PhotoPages } from "./PhotoExam";
 
 let uid = 0;
 // a question of the screen: its text and, on the same object, its answer (one tick per option), so
@@ -35,6 +38,8 @@ const toDraft = (questions, rows) => {
         // drawn from the platform's bank (D-66): it stays there, classified by its branch only
         platform: !!q.platform,
         cancelled: !!byNo[q.no]?.cancelled,
+        // the answer the AI proposed for a test from photos (D-70), and why
+        ai: q.aiLetters ? { letters: q.aiLetters, why: q.aiExplanation } : null,
     }));
 };
 const lettersOf = (q) => q.correct.map((c, i) => (c ? letter(i) : "")).join("");
@@ -118,6 +123,8 @@ export default function ExamEditor() {
     if (!exam || !key) return <Layout active="tests" wide>{error ? <ErrorBanner message={error} onRetry={load} /> : <ListSkeleton />}</Layout>;
 
     const published = exam.status === "PUBLISHED";
+    const photos = exam.testFile === "IMAGES";
+    const source = photos ? "les photos" : exam.testFile === "WORD" ? "le fichier Word" : "le PDF";
     const reading = exam.status === "EXTRACTING";
     const structureLocked = exam.locked || exam.keyPublished;
     const dirty = questionsDirty || keyDirty;
@@ -180,11 +187,11 @@ export default function ExamEditor() {
         await load();
     }, done);
     const rerun = () => {
-        if (!window.confirm("Relire le fichier ? Les questions et le corrigé actuels seront remplacés.")) return;
+        if (!window.confirm(`Relire ${photos ? "les photos" : "le fichier"} ? Les questions et le corrigé actuels seront remplacés.`)) return;
         run("rerun", async () => { await apiClient.post(`/api/v1/exams/${id}/extraction`); await load(); });
     };
     const destroy = () => {
-        if (!window.confirm(`Supprimer « ${exam.title} » avec ses questions, son corrigé et ses PDF ?`)) return;
+        if (!window.confirm(`Supprimer « ${exam.title} » avec ses questions, son corrigé et ses ${photos ? "photos" : "PDF"} ?`)) return;
         run("delete", async () => { await apiClient.delete(`/api/v1/exams/${id}`); navigate("/tests", { replace: true }); });
     };
     const upload = (path, file) => {
@@ -199,6 +206,23 @@ export default function ExamEditor() {
         setAnswerPdfResult((await upload("answer-pdf", file)).data);
         await load();
     });
+
+    // a test from photos still collecting them: only the photos, until "Terminer"
+    if (exam.status === "COLLECTING")
+        return (
+            <Layout active="tests" wide>
+                <Link to="/tests" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Importer des tests</Link>
+                <header className="mt-3 flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h1 className="text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
+                        <div className="mt-2"><Pill tone={STATUS_TONE[exam.status]}>{STATUS_LABEL[exam.status]}</Pill></div>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={destroy} disabled={busy != null}><Trash2 aria-hidden="true" />Supprimer</Button>
+                </header>
+                {error && <div className="mt-4"><ErrorBanner message={error} /></div>}
+                <PhotoCollector exam={exam} onChange={(data) => setExam((e) => ({ ...e, ...data }))} />
+            </Layout>
+        );
 
     return (
         <Layout active="tests" full>
@@ -215,13 +239,13 @@ export default function ExamEditor() {
                 <div className="flex flex-wrap gap-2">
                     {published && <Button asChild variant="outline" size="sm"><Link to={`/resultats/${id}`}><ChartColumn aria-hidden="true" />Résultats</Link></Button>}
                     {!published && !reading && (
-                        <Button variant="outline" size="sm" onClick={rerun} disabled={busy != null}><RotateCw aria-hidden="true" />Relire le fichier</Button>
+                        <Button variant="outline" size="sm" onClick={rerun} disabled={busy != null}><RotateCw aria-hidden="true" />{photos ? "Relire les photos" : "Relire le fichier"}</Button>
                     )}
                     {!published && (
                         <>
-                            <input ref={testPdfInput} type="file" accept=".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only"
-                                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) replaceTestPdf(f); }} />
-                            <Button variant="outline" size="sm" onClick={() => testPdfInput.current?.click()} disabled={busy != null}><FileUp aria-hidden="true" />Autre fichier (PDF ou Word)</Button>
+                            {!photos && <input ref={testPdfInput} type="file" accept=".pdf,application/pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="sr-only"
+                                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) replaceTestPdf(f); }} />}
+                            {!photos && <Button variant="outline" size="sm" onClick={() => testPdfInput.current?.click()} disabled={busy != null}><FileUp aria-hidden="true" />Autre fichier (PDF ou Word)</Button>}
                             <Button variant="outline" size="sm" onClick={destroy} disabled={busy != null}><Trash2 aria-hidden="true" />Supprimer</Button>
                         </>
                     )}
@@ -233,11 +257,12 @@ export default function ExamEditor() {
                 {notice && <Notice>{notice}</Notice>}
                 {reading && (
                     <p className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground">
-                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />Lecture des questions et des réponses du fichier…
+                        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                        {photos ? "L'IA lit les questions sur les photos, puis propose les réponses… (une à deux minutes)" : "Lecture des questions et des réponses du fichier…"}
                     </p>
                 )}
                 {exam.status === "EXTRACTION_FAILED" && (
-                    <ErrorBanner message={`${exam.extractionError} Vous pouvez relire le fichier, en déposer un autre, ou saisir les questions à la main ci-dessous.`} />
+                    <ErrorBanner message={`${exam.extractionError} Vous pouvez ${photos ? "relire les photos" : "relire le fichier, en déposer un autre,"} ou saisir les questions à la main ci-dessous.`} />
                 )}
                 {general.length > 0 && <Warnings items={general} />}
             </div>
@@ -275,7 +300,7 @@ export default function ExamEditor() {
                     {cancelledCount > 0 && ` (${cancelledCount} ${plural(cancelledCount, "annulée")})`}
                     {missing > 0 && <span className="font-medium text-warn"> · {missing} sans réponse</span>}
                     {flagged > 0 && <span className="font-medium text-warn"> · {flagged} {plural(flagged, "signalée")} à la lecture</span>}
-                    . Vérifiez chaque carte avec le {word ? "fichier Word" : "PDF"} : le texte, les options et les bonnes réponses cochées.
+                    . Vérifiez chaque carte avec {source} : le texte, les options et les bonnes réponses cochées{photos && " (proposées par l'IA)"}.
                 </p>
             )}
 
@@ -324,7 +349,7 @@ export default function ExamEditor() {
                                 <label className="mr-auto flex items-center gap-2 px-1 text-sm text-foreground">
                                     <input type="checkbox" className="size-4 accent-primary" checked={verified} disabled={dirty || draft.length === 0}
                                         onChange={(e) => setVerified(e.target.checked)} />
-                                    J'ai vérifié chaque question et sa réponse avec le {word ? "fichier" : "PDF"}
+                                    J'ai vérifié chaque question et sa réponse avec {photos ? "les photos" : word ? "le fichier" : "le PDF"}
                                 </label>
                             )}
                             <Button variant="outline" onClick={save} disabled={!dirty || busy != null}>
@@ -344,7 +369,8 @@ export default function ExamEditor() {
                     its text, as the app read it, and the file to download */}
                 <aside className="min-w-0 space-y-2">
                     {word && <WordSource id={id} reading={reading} />}
-                    {!word && exam.hasAnswerPdf && (
+                    {photos && <PhotoPages id={id} count={exam.images} />}
+                    {!word && !photos && exam.hasAnswerPdf && (
                         <div className="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="PDF affiché">
                             {[["test-pdf", "Sujet"], ["answer-pdf", "PDF surligné"]].map(([p, label]) => (
                                 <button key={p} type="button" aria-pressed={pdf === p} onClick={() => setPdf(p)}
@@ -354,7 +380,7 @@ export default function ExamEditor() {
                             ))}
                         </div>
                     )}
-                    {!word && (
+                    {!word && !photos && (
                         <>
                             <div className="lg:hidden">
                                 <PdfButton path={`/api/v1/exams/${id}/${exam.hasAnswerPdf ? pdf : "test-pdf"}`} title={exam.title} label="Voir le PDF" />
@@ -508,6 +534,22 @@ function WordSource({ id, reading }) {
     );
 }
 
+// the answer the AI proposed (D-70): it filled the ticks below; the trainer confirms or changes them
+function AiSuggestion({ ai, current, cancelled, count }) {
+    const letters = ai.letters.split("").filter((l) => l.charCodeAt(0) - 65 < count);
+    const changed = !cancelled && current !== ai.letters;
+    return (
+        <div className="mt-2 rounded-md border border-primary/30 bg-primary/[0.05] px-3 py-2 text-xs text-foreground">
+            <p className="flex flex-wrap items-center gap-1.5 font-medium">
+                <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
+                Réponse proposée par l'IA : {letters.join(", ") || "—"}
+                {changed && <span className="font-normal text-warn">· vous l'avez modifiée</span>}
+            </p>
+            {ai.why && <p className="mt-0.5 text-muted-foreground">{ai.why}</p>}
+        </div>
+    );
+}
+
 function Warnings({ items }) {
     const [all, setAll] = useState(false);
     const shown = all ? items : items.slice(0, 5);
@@ -552,6 +594,7 @@ function QuestionReview({ q, i, count, reading, locked, structureLocked, flags, 
                     {flags.map((f, k) => <li key={k} className="flex gap-1.5"><TriangleAlert className="mt-0.5 size-3 shrink-0 text-warn" aria-hidden="true" />{f}</li>)}
                 </ul>
             )}
+            {q.ai && <AiSuggestion ai={q.ai} current={lettersOf(q)} cancelled={q.cancelled} count={q.options.length} />}
             <label className="mt-2 block text-xs text-muted-foreground">Contexte (cas clinique partagé, facultatif)
                 <textarea rows={q.context ? 3 : 1} value={q.context} disabled={textDisabled} onChange={(e) => change(i, { context: e.target.value })} className={`${field} mt-1`} />
             </label>

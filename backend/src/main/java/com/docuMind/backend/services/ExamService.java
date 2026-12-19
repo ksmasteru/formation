@@ -34,12 +34,14 @@ import com.docuMind.backend.model.CourseForms.ThemeInput;
 import com.docuMind.backend.model.CourseForms.ThemeView;
 import com.docuMind.backend.model.Theme;
 import com.docuMind.backend.model.enums.Branch;
+import com.docuMind.backend.model.ExamImage;
 import com.docuMind.backend.model.ExamQuestion;
 import com.docuMind.backend.model.FileEntity;
 import com.docuMind.backend.model.enums.ExamStatus;
 import com.docuMind.backend.model.enums.FileKind;
 import com.docuMind.backend.model.enums.UserRole;
 import com.docuMind.backend.repository.AnswerKeyRepository;
+import com.docuMind.backend.repository.ExamImageRepository;
 import com.docuMind.backend.repository.ExamQuestionRepository;
 import com.docuMind.backend.repository.ExamRepository;
 import com.docuMind.backend.repository.SubmissionRepository;
@@ -61,12 +63,14 @@ public class ExamService {
     private final CurrentUser currentUser;
     private final NotificationService notificationService;
     private final ThemeService themeService;
+    private final ExamImageRepository imageRepository;
 
     public ExamService(ExamRepository examRepository, ExamQuestionRepository questionRepository,
                        AnswerKeyRepository answerKeyRepository, SubmissionRepository submissionRepository,
                        DocumentService documentService, AnswerPdfKeyReader keyReader,
                        ApplicationEventPublisher events, CurrentUser currentUser, NotificationService notificationService,
-                       ThemeService themeService) {
+                       ThemeService themeService, ExamImageRepository imageRepository) {
+        this.imageRepository = imageRepository;
         this.themeService = themeService;
         this.notificationService = notificationService;
         this.keyReader = keyReader;
@@ -114,13 +118,15 @@ public class ExamService {
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         if (exam.isPublished())
             throw new ConflictException("Le test est publié : ses questions ne se relisent plus.");
+        if (exam.getStatus() == ExamStatus.COLLECTING)
+            throw new ConflictException("Terminez d'abord l'envoi des photos.");
         if (exam.getStatus() != ExamStatus.EXTRACTING)
             startExtraction(exam);
         return detail(examRepository.save(exam), true);
     }
 
     // a new run id: a result of an older run is ignored. The run starts once this transaction commits
-    private void startExtraction(Exam exam) {
+    void startExtraction(Exam exam) {
         exam.setStatus(ExamStatus.EXTRACTING);
         exam.setExtractionError(null);
         exam.setExtractionWarnings(null);
@@ -137,6 +143,8 @@ public class ExamService {
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         if (exam.getStatus() == ExamStatus.EXTRACTING)
             throw new ConflictException("Lecture du sujet en cours : attendez la fin pour modifier les questions.");
+        if (exam.getStatus() == ExamStatus.COLLECTING)
+            throw new ConflictException("Terminez d'abord l'envoi des photos : les questions seront lues ensuite.");
         if (submissionRepository.existsByExamId(examId))
             throw new ConflictException("Des étudiants ont déjà commencé ce test : les questions ne peuvent plus changer. "
                 + "Une question fausse s'annule dans le corrigé.");
@@ -151,6 +159,8 @@ public class ExamService {
         Map<Integer, Integer> newNumber = new HashMap<>();   // old number -> new number
         Map<Integer, String> platformOf = new HashMap<>();    // old number -> its question of the platform's bank (D-66)
         before.stream().filter(q -> q.getPlatformQuestionId() != null).forEach(q -> platformOf.put(q.getQuestionNo(), q.getPlatformQuestionId()));
+        Map<Integer, ExamQuestion> beforeByNo = new HashMap<>();   // its AI suggestion follows it too (D-70)
+        before.forEach(q -> beforeByNo.put(q.getQuestionNo(), q));
         List<ExamQuestion> questions = new ArrayList<>();
         for (int i = 0; i < input.size(); i++) {
             QuestionInput q = input.get(i);
@@ -168,6 +178,9 @@ public class ExamService {
             question.setThemeId(theme == null ? null : theme.getId());
             // still the platform's question, even corrected: it stays out of the formation's bank
             question.setPlatformQuestionId(q.from() == null ? null : platformOf.get(q.from()));
+            ExamQuestion old = q.from() == null ? null : beforeByNo.get(q.from());
+            if (old != null && old.getAiLetters() != null && keepLetters(old.getAiLetters(), options.size()).equals(old.getAiLetters()))
+                question.setAiSuggestion(old.getAiLetters(), old.getAiExplanation());
             questions.add(question);
         }
         List<AnswerKey> key = answerKeyRepository.findByExamIdOrderByQuestionNo(examId);
@@ -213,7 +226,7 @@ public class ExamService {
     public ExamDetail classify(String examId, Branch branch, String themeName, boolean overwrite) {
         Exam exam = examRepository.lockForWrite(examId, currentUser.tenantId())
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
-        if (exam.getStatus() == ExamStatus.EXTRACTING)
+        if (exam.getStatus() == ExamStatus.EXTRACTING || exam.getStatus() == ExamStatus.COLLECTING)
             throw new ConflictException("Lecture du sujet en cours : attendez la fin pour classer les questions.");
         Theme fallback = themeName == null || themeName.isBlank() ? null : themeService.findOrCreate(branch, themeName);
         List<ExamQuestion> questions = questionRepository.findByExamIdOrderByQuestionNo(examId);
@@ -271,9 +284,13 @@ public class ExamService {
             throw new ConflictException("Un test publié ne peut pas être supprimé pour l'instant.");
         questionRepository.deleteAllOfExam(examId);
         answerKeyRepository.deleteAllOfExam(examId);
+        List<String> photos = imageRepository.findByExamIdOrderByPageNo(examId).stream().map(ExamImage::getFileId).toList();
+        imageRepository.deleteAllOfExam(examId);
         examRepository.delete(exam);
         examRepository.flush();
-        documentService.deleteExamFile(exam.getQcmFileId());
+        if (exam.getQcmFileId() != null)
+            documentService.deleteExamFile(exam.getQcmFileId());
+        photos.forEach(documentService::deleteExamFile);
         if (exam.getCorrectionFileId() != null)
             documentService.deleteExamFile(exam.getCorrectionFileId());
     }
@@ -285,6 +302,8 @@ public class ExamService {
             .orElseThrow(() -> new NotFoundException("Ce test n'existe pas."));
         if (exam.isPublished())
             throw new ConflictException("Le test est publié : son PDF ne peut plus changer.");
+        if (exam.getQcmFileId() == null)
+            throw new ConflictException("Ce test vient de photos : ajoutez-en dans un nouveau test, ou relisez les photos.");
         String old = exam.getQcmFileId();
         exam.setQcmFileId(storeTestFile(testFile).getId());
         startExtraction(exam);
@@ -359,13 +378,20 @@ public class ExamService {
     // answer in the app; once graded, their report shows the key. The test PDF may hold the answers.
     @Transactional(readOnly = true)
     public DocumentService.StoredFile testPdf(String examId) {
-        return documentService.readForExam(staffExam(examId).getQcmFileId());
+        return documentService.readForExam(testFileId(staffExam(examId)));
+    }
+
+    // a test from photos (D-70) has no file: its photos are served one by one (ExamImageService)
+    private static String testFileId(Exam exam) {
+        if (exam.getQcmFileId() == null)
+            throw new NotFoundException("Ce test vient de photos : il n'a pas de fichier.");
+        return exam.getQcmFileId();
     }
 
     // the text the questions were read from (a Word file has no PDF to show next to the review)
     @Transactional(readOnly = true)
     public SourceText testText(String examId) {
-        DocumentService.StoredFile stored = documentService.readForExam(staffExam(examId).getQcmFileId());
+        DocumentService.StoredFile stored = documentService.readForExam(testFileId(staffExam(examId)));
         boolean word = DocxText.isDocx(stored.data());
         try {
             if (word)
@@ -398,7 +424,7 @@ public class ExamService {
     }
 
     // the controller lets staff only in; checked again so a new route can't hand a student the PDFs
-    private Exam staffExam(String examId) {
+    Exam staffExam(String examId) {
         if (!isStaff())
             throw new AccessDeniedException("Le PDF du test est réservé au formateur.");
         return visibleExam(examId);
@@ -434,7 +460,7 @@ public class ExamService {
         return documentService.store(file, null, kind);
     }
 
-    private ExamDetail detail(Exam exam, boolean staff) {
+    ExamDetail detail(Exam exam, boolean staff) {
         return detail(exam, staff, questionRepository.findByExamIdOrderByQuestionNo(exam.getId()));
     }
 
@@ -443,12 +469,13 @@ public class ExamService {
         Map<String, ThemeView> themes = new HashMap<>();
         themeService.views(questions.stream().map(ExamQuestion::getThemeId).filter(java.util.Objects::nonNull)
             .collect(java.util.stream.Collectors.toSet())).forEach(t -> themes.put(t.id(), t));
-        String testFile = !staff ? null
+        String testFile = !staff ? null : exam.getQcmFileId() == null ? "IMAGES"
             : DocxText.CONTENT_TYPE.equals(documentService.contentType(exam.getQcmFileId())) ? "WORD" : "PDF";
+        int images = staff && exam.getQcmFileId() == null ? imageRepository.countByExamId(exam.getId()) : 0;
         return new ExamDetail(exam.getId(), exam.getTitle(), exam.getStatus(), staff ? exam.getExtractionError() : null,
             exam.getPublishedAt(), exam.isKeyPublished(), exam.getCorrectionFileId() != null, locked,
             staff ? exam.getExtractionWarnings() : List.of(), questions.stream().map(q -> Question.of(q, themes, staff)).toList(), testFile,
-            themeService.views(exam.getThemeIds()), exam.getKeyReleaseAt());
+            themeService.views(exam.getThemeIds()), exam.getKeyReleaseAt(), images);
     }
 
     private static ExamSummary summary(Exam e, AttemptView mine, List<ThemeView> themes) {

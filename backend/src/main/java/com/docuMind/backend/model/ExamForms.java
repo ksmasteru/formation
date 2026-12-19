@@ -23,11 +23,13 @@ public final class ExamForms {
     // a question as everyone sees it (never with its answer)
     // theme: its branch and theme (D-65), null if not classified
     // platform: drawn from the platform's bank (D-66), told to the staff only
+    // aiLetters, aiExplanation: the answer the AI proposed for a test from photos (D-70), staff only
     public record Question(int no, Integer sourceNo, String context, String stem, List<String> options, String topic,
-                           ThemeView theme, boolean platform) {
+                           ThemeView theme, boolean platform, String aiLetters, String aiExplanation) {
         public static Question of(ExamQuestion q, Map<String, ThemeView> themes, boolean staff) {
             return new Question(q.getQuestionNo(), q.getSourceNo(), q.getContext(), q.getStem(), q.getOptions(), q.getTopic(),
-                q.getThemeId() == null ? null : themes.get(q.getThemeId()), staff && q.getPlatformQuestionId() != null);
+                q.getThemeId() == null ? null : themes.get(q.getThemeId()), staff && q.getPlatformQuestionId() != null,
+                staff ? q.getAiLetters() : null, staff ? q.getAiExplanation() : null);
         }
     }
 
@@ -68,10 +70,18 @@ public final class ExamForms {
 
     // locked: a submission exists, the questions can no longer change (staff only, false for students).
     // warnings: what the extraction asks the trainer to check (staff only, empty for students)
-    // testFile: "PDF" or "WORD", the kind of file the questions were read from (D-53)
+    // testFile: "PDF" or "WORD", the kind of file the questions were read from (D-53), "IMAGES" for photos (D-70)
+    // images: how many photos a test from photos has (pages 1..images), 0 otherwise
     public record ExamDetail(String id, String title, ExamStatus status, String extractionError, Instant publishedAt,
                              boolean keyPublished, boolean hasAnswerPdf, boolean locked, List<String> warnings,
-                             List<Question> questions, String testFile, List<ThemeView> themes, Instant resultsAt) {}
+                             List<Question> questions, String testFile, List<ThemeView> themes, Instant resultsAt,
+                             int images) {}
+
+    // a test from photos (D-70): its title, and the branch and theme of its questions as for a file (D-65)
+    public record PhotoExamInput(
+        @NotBlank(message = "Le titre du test est obligatoire.") @Size(max = 200) String title,
+        com.docuMind.backend.model.enums.Branch branch,
+        @Size(max = 80, message = "Un thème fait au plus 80 caractères.") String theme) {}
 
     // when the results go out (D-64): now, or at that date and time (in the future)
     public record ResultsInput(boolean now, Instant at) {}

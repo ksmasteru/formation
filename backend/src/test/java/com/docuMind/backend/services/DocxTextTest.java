@@ -87,7 +87,7 @@ class DocxTextTest {
         ChatModel chat = mock(ChatModel.class);
         QcmExtractionService reader = new QcmExtractionService(mock(ExamRepository.class), mock(ExamQuestionRepository.class),
             mock(AnswerKeyRepository.class), mock(FileContentRepository.class), new AnswerPdfKeyReader(), chat,
-            new com.fasterxml.jackson.databind.ObjectMapper(), null, null, null);
+            new com.fasterxml.jackson.databind.ObjectMapper(), null, null, null, null, null, null);
 
         QcmExtractionService.Outcome outcome = reader.extract(docx, List.of());
 

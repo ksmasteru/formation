@@ -53,6 +53,14 @@ public class ExamQuestion {
     @Column(name = "platform_question_id")
     private String platformQuestionId;
 
+    // the answer the AI proposed (sorted letters) and why, for a test read from photos (D-70); the key
+    // is the trainer's, these stay as a hint on the card
+    @Column(name = "ai_letters", length = 6)
+    private String aiLetters;
+
+    @Column(name = "ai_explanation", columnDefinition = "TEXT")
+    private String aiExplanation;
+
     // ["texte A", "texte B", …]: 2 to 6
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(nullable = false)
@@ -86,6 +94,9 @@ public class ExamQuestion {
     public void setThemeId(String t) { this.themeId = t; }
     public String getPlatformQuestionId()        { return platformQuestionId; }
     public void setPlatformQuestionId(String id) { this.platformQuestionId = id; }
+    public String getAiLetters()     { return aiLetters; }
+    public String getAiExplanation() { return aiExplanation; }
+    public void setAiSuggestion(String letters, String explanation) { this.aiLetters = letters; this.aiExplanation = explanation; }
 
     public static class Key implements Serializable {
         private String examId;

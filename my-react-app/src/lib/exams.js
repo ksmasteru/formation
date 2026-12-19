@@ -9,13 +9,14 @@ export const toggleLetter = (letters = "", l) =>
     (letters.includes(l) ? letters.replace(l, "") : letters + l).split("").sort().join("");
 
 export const STATUS_LABEL = {
+    COLLECTING: "Photos en cours d'envoi",
     EXTRACTING: "Lecture en cours",
     DRAFT: "Brouillon",
     EXTRACTION_FAILED: "Lecture échouée",
     PUBLISHED: "Publié",
 };
 
-export const STATUS_TONE = { EXTRACTING: "neutral", DRAFT: "warn", EXTRACTION_FAILED: "crit", PUBLISHED: "ok" };
+export const STATUS_TONE = { COLLECTING: "warn", EXTRACTING: "neutral", DRAFT: "warn", EXTRACTION_FAILED: "crit", PUBLISHED: "ok" };
 
 // 0.62 -> "62 %"
 export const rate = (r) => (r == null ? "—" : `${Math.round(r * 100)} %`);
@@ -45,6 +46,25 @@ export async function download(path, fallbackName) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// A photo of a test page made lighter before it is sent (D-70): at most 2000 px on its long side, as
+// JPEG. A phone photo of 4–12 MB becomes a few hundred KB, which the AI reads as well. A file the
+// browser can't draw (an iPhone's HEIC outside Safari) is sent as it is: the server says what to do.
+export async function shrinkPhoto(file, max = 2000) {
+    try {
+        const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+        const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+        return blob ?? file;
+    } catch {
+        return file;
+    }
 }
 
 // Autosave of a whole answer map (EXAM_PLAN.md 1c): debounced, one save in flight at a time, the
