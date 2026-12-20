@@ -19,6 +19,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.ResponseFormat;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.event.TransactionPhase;
@@ -64,8 +65,9 @@ public class QcmExtractionService {
     }
 
     // who reads a test from photos (D-73): OpenAI ("Terminer", "Relire les photos"), or Gemini with the
-    // Google Drive documents ("Vérifier avec Google"). Files are always read by the code or OpenAI.
-    public enum Engine { OPENAI, GOOGLE }
+    // Google Drive documents ("Vérifier avec Google"), or Gemini's Neon model the same way ("Vérifier avec
+    // Gemini Neon", D-75). Files are always read by the code or OpenAI.
+    public enum Engine { OPENAI, GOOGLE, NEON }
 
     // who read the questions: the code (standard format) or the model
     public enum Reader { FORMAT, AI }
@@ -131,6 +133,14 @@ public class QcmExtractionService {
     static final String NO_DRIVE_DOCUMENTS = "Aucun document Google Drive n'est encore indexé : Gemini a répondu sans vos documents "
         + "de référence (synchronisez le dossier : POST /api/rag/sync-drive).";
     static final String NO_GOOGLE = "Gemini n'est pas disponible sur ce serveur : utilisez « Terminer et lire le sujet ».";
+    // "Vérifier avec Gemini Neon" (D-75)
+    static final String READ_BY_NEON = "Questions lues sur les photos par Gemini Neon (Google) : comparez chaque carte avec sa photo.";
+    static final String FROM_NEON = "Réponses proposées par Gemini Neon (Google), à partir de vos documents Google Drive quand ils "
+        + "couvrent la question (la source est alors citée) : vérifiez chaque réponse (et son explication) avant de publier.";
+
+    // the model "Vérifier avec Gemini Neon" reads and answers with (GEMINI_NEON_MODEL)
+    @Value("${app.gemini.neon-model:gemini-4-neon}")
+    String neonModel = "gemini-4-neon";
 
     private final ExamRepository examRepository;
     private final ExamQuestionRepository questionRepository;
@@ -201,7 +211,11 @@ public class QcmExtractionService {
             List<String> topics = exam.getBranch() != null ? themeService.namesIn(exam.getTenantId(), exam.getBranch())
                 : questionRepository.findTopicsOfTenant(exam.getTenantId());
             if (exam.getQcmFileId() == null)   // a test from photos (D-70), read by OpenAI or by Gemini (D-73)
-                outcome = engine == Engine.GOOGLE ? extractImagesWithGoogle(images(examId), topics) : extractImages(images(examId), topics);
+                outcome = switch (engine) {
+                    case GOOGLE -> extractImagesWithGoogle(images(examId), topics);
+                    case NEON -> extractImagesWithNeon(images(examId), topics);
+                    case OPENAI -> extractImages(images(examId), topics);
+                };
             else {
                 byte[] file = fileContentRepository.findById(exam.getQcmFileId()).map(FileContent::getData).orElse(null);
                 outcome = file == null ? Outcome.failed(UNREADABLE) : extract(file, topics);
@@ -317,9 +331,21 @@ public class QcmExtractionService {
     // "Vérifier avec Google" (D-73): the same steps, Gemini reading the photos, then proposing the answers
     // from the Google Drive documents; the same outcome, saved and reviewed the same way
     public Outcome extractImagesWithGoogle(List<QcmImageReader.Image> images, List<String> topics) {
+        return extractImagesWithGemini(images, topics, null, READ_BY_GOOGLE, FROM_GOOGLE);
+    }
+
+    // "Vérifier avec Gemini Neon" (D-75): the same, gemini-4-neon reading the photos and proposing the answers
+    public Outcome extractImagesWithNeon(List<QcmImageReader.Image> images, List<String> topics) {
+        return extractImagesWithGemini(images, topics, neonModel, READ_BY_NEON, FROM_NEON);
+    }
+
+    // Gemini's steps with this model (null: GEMINI_CHAT_MODEL reads, GEMINI_ANSWER_MODEL answers)
+    private Outcome extractImagesWithGemini(List<QcmImageReader.Image> images, List<String> topics, String model,
+                                            String readBy, String answeredBy) {
         if (geminiReader == null || geminiAnswers == null)
             return Outcome.failed(NO_GOOGLE);
-        Outcome o = extractImages(images, topics, geminiReader::read, geminiAnswers::suggest, READ_BY_GOOGLE, FROM_GOOGLE);
+        Outcome o = extractImages(images, topics, (i, t) -> geminiReader.read(i, t, model), q -> geminiAnswers.suggest(q, model),
+            readBy, answeredBy);
         if (o.error() != null || geminiAnswers.hasReferences())
             return o;
         List<String> keyWarnings = new ArrayList<>(o.keyWarnings());

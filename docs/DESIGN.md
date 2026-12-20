@@ -48,6 +48,7 @@ The code says `tenant` and `Exam`.
 | Ask the Q&A (the assistant) | | ✓ | ✓ | (hidden, D-55) |
 | Upload / delete an exam and its correction | | ✓ | ✓ | |
 | A test from photos read by Gemini with the Drive documents ("Vérifier avec Google", D-73) | | ✓ | ✓ | |
+| The same with Gemini's Neon model ("Vérifier avec Gemini Neon", D-75) | | ✓ | ✓ | |
 | Sync the platform's Google Drive reference documents (`POST /api/rag/sync-drive`, D-73) | ✓ | ✓ | | |
 | Review and edit the extracted questions, re-run the extraction, publish the exam | | ✓ | ✓ | |
 | Enter, publish and edit the answer key (incl. cancelling a question) | | ✓ | ✓ | |
@@ -879,3 +880,15 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   files. **Every 6 hours** (`app.rag.drive.sync-cron`, `-` to turn it off) `DriveSyncJob` syncs on a
   thread of its own (the scheduler's single thread also releases the results, D-64), so what changes
   in Drive reaches the answers without anyone asking.
+
+### 2026-12-20 — "Vérifier avec Gemini Neon" (owner's request)
+- D-75. A third button on a test from photos, **"Vérifier avec Gemini Neon"**, beside "Vérifier avec
+  Google" and "Terminer et lire le sujet", which are unchanged: the same steps and outcome as "Vérifier
+  avec Google" (D-73, D-74: the Drive excerpts, the batches side by side, the review before
+  publishing), with **`gemini-4-neon`** both reading the photos and proposing the answers
+  (`GEMINI_NEON_MODEL`, set per call; reading at thinking level LOW, answers at Neon's default). Google's
+  stronger model, slower and about twice Helium's price (measured on 2026-12-20: 12 questions read in
+  15 s, answered in 24 to 27 s, all right, as Helium); it needs a paid key (429 on a free one, which the
+  trainer sees as answers to tick by hand). Endpoint (OWNER, ASSISTANT):
+  `POST /api/v1/exams/{id}/photos/verify-neon`, 409 without a Gemini key like `…/verify-google`.
+  Engine `NEON` beside `OPENAI` and `GOOGLE`; its warnings say "Gemini Neon (Google)".

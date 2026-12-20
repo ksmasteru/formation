@@ -101,10 +101,16 @@ public class GeminiAnswerService {
     // (a 60-question test waits for one call, not four in a row); a batch that fails leaves only its own
     // questions without a suggestion, and when all fail there is none (the key is then ticked by hand)
     public Map<Integer, Suggestion> suggest(List<Extracted> questions) {
+        return suggest(questions, null);
+    }
+
+    // the same with this model (null: GEMINI_ANSWER_MODEL): "Vérifier avec Gemini Neon" (D-75)
+    public Map<Integer, Suggestion> suggest(List<Extracted> questions, String model) {
+        String answering = model != null ? model : this.model;
         List<CompletableFuture<Map<Integer, Suggestion>>> calls = new ArrayList<>();
         for (int from = 0; from < questions.size(); from += BATCH) {
             int first = from, end = Math.min(questions.size(), from + BATCH);
-            calls.add(CompletableFuture.supplyAsync(() -> batch(questions, first, end), CALLS).exceptionally(e -> {
+            calls.add(CompletableFuture.supplyAsync(() -> batch(questions, first, end, answering), CALLS).exceptionally(e -> {
                 log.warn("Gemini's answers to questions {} to {} failed", first + 1, end, e);
                 return Map.of();
             }));
@@ -114,7 +120,7 @@ public class GeminiAnswerService {
         return out;
     }
 
-    private Map<Integer, Suggestion> batch(List<Extracted> questions, int from, int to) {
+    private Map<Integer, Suggestion> batch(List<Extracted> questions, int from, int to, String model) {
         StringBuilder text = new StringBuilder();
         List<String> queries = new ArrayList<>();
         for (int i = from; i < to; i++) {

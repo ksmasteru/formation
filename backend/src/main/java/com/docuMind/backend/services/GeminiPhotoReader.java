@@ -46,11 +46,17 @@ public class GeminiPhotoReader {
     }
 
     public QcmImageReader.Result read(List<QcmImageReader.Image> images, List<String> topics) {
+        return read(images, topics, null);
+    }
+
+    // the same with this model (null: the client's own, GEMINI_CHAT_MODEL): "Vérifier avec Gemini Neon" (D-75)
+    public QcmImageReader.Result read(List<QcmImageReader.Image> images, List<String> topics, String model) {
         String known = topics.isEmpty() ? "(none yet)" : String.join(", ", topics);
         // a transcription: little thinking (LOW: Gemini 3 has thinking levels, and Pro models refuse MINIMAL),
         // room for a long test (the default is 2048 tokens), and Gemini 3's own temperature (below 1.0 it
         // can loop until the output limit)
         GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
+            .model(model)
             .maxOutputTokens(32000)
             .thinkingLevel(GoogleGenAiThinkingLevel.LOW)
             .responseMimeType("application/json")

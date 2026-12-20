@@ -70,6 +70,12 @@ public class ExamImageController {
         return imageService.finishWithGoogle(id);
     }
 
+    // POST /api/v1/exams/{id}/photos/verify-neon: the same, read and answered by Gemini's Neon model (D-75)
+    @PostMapping("/{id}/photos/verify-neon")
+    public ExamDetail verifyWithNeon(@PathVariable String id) {
+        return imageService.finishWithNeon(id);
+    }
+
     // GET /api/v1/exams/{id}/photos/{page}: the photo, to show next to the cards
     @GetMapping("/{id}/photos/{page}")
     public ResponseEntity<ByteArrayResource> image(@PathVariable String id, @PathVariable int page) {

@@ -266,6 +266,46 @@ class GoogleVerificationTest {
     }
 
     @Test
+    void geminiNeonReadsAndAnswersWithItsOwnModelTheRestUnchanged() {
+        when(store.isEmpty()).thenReturn(false);
+        when(store.search(anyList(), anyInt(), anyDouble())).thenAnswer(i -> ((List<?>) i.getArgument(0)).stream()
+            .map(q -> List.<Document>of()).toList());
+        when(gemini.call(any(Prompt.class))).thenReturn(QcmExtractionServiceTest.reply(READ, "STOP"),
+            QcmExtractionServiceTest.reply(ANSWERS, "STOP"));
+
+        Outcome o = service.extractImagesWithNeon(PHOTOS, List.of("Hydratation"));
+
+        assertThat(o.error()).isNull();
+        assertThat(o.questions()).hasSize(3);
+        assertThat(o.keySource()).isEqualTo(KeySource.AI);
+        assertThat(o.warnings()).first().isEqualTo(QcmExtractionService.READ_BY_NEON);
+        assertThat(o.keyWarnings()).first().isEqualTo(QcmExtractionService.FROM_NEON);
+        ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(gemini, times(2)).call(prompts.capture());
+        // both the reading and the answers go to gemini-4-neon; the photos and the schemas as for Google
+        assertThat(prompts.getAllValues()).extracting(p -> ((GoogleGenAiChatOptions) p.getOptions()).getModel())
+            .containsExactly("gemini-4-neon", "gemini-4-neon");
+        assertThat(((GoogleGenAiChatOptions) prompts.getAllValues().get(0).getOptions()).getResponseSchema())
+            .isEqualTo(GeminiPhotoReader.SCHEMA);
+        assertThat(prompts.getAllValues().get(0).getUserMessage().getMedia()).hasSize(2);
+        verifyNoInteractions(openAi);
+    }
+
+    @Test
+    void verifyingWithGoogleLeavesTheModelsToTheirSettings() {
+        when(store.isEmpty()).thenReturn(true);
+        when(gemini.call(any(Prompt.class))).thenReturn(QcmExtractionServiceTest.reply(READ, "STOP"),
+            QcmExtractionServiceTest.reply(ANSWERS, "STOP"));
+
+        service.extractImagesWithGoogle(PHOTOS, List.of());
+
+        ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(gemini, times(2)).call(prompts.capture());
+        assertThat(prompts.getAllValues()).extracting(p -> ((GoogleGenAiChatOptions) p.getOptions()).getModel())
+            .containsExactly(null, null);   // GEMINI_CHAT_MODEL reads, GEMINI_ANSWER_MODEL (here none) answers
+    }
+
+    @Test
     void everyQuestionGetsItsBestExcerptFirstAndAPassageComesOnce() {
         when(store.isEmpty()).thenReturn(false);
         List<Document> many = new ArrayList<>();

@@ -3,9 +3,10 @@
 // "Terminer": the AI then reads the questions from all the photos and proposes each answer, and the
 // review screen (ExamEditor) shows the photos next to the cards. The photos are kept on the server:
 // the trainer can leave and come back to add the next pages. "Vérifier avec Google" (D-73) does the same
-// with Gemini, which proposes the answers from the Google Drive documents.
+// with Gemini, which proposes the answers from the Google Drive documents, and "Vérifier avec Gemini Neon"
+// (D-75) with Gemini's stronger, slower Neon model.
 import { useEffect, useRef, useState } from "react";
-import { BookOpenCheck, Camera, CheckCheck, ImagePlus, Images, LoaderCircle, Trash2 } from "lucide-react";
+import { BookOpenCheck, BrainCircuit, Camera, CheckCheck, ImagePlus, Images, LoaderCircle, Trash2 } from "lucide-react";
 import { apiClient } from "../apiClient";
 import { ErrorBanner } from "../components/page";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,10 @@ const READERS = {
         path: "verify-google",
         ask: (photos) => `Vérifier avec Google (${photos}) ? Gemini lit ensuite les questions et propose les réponses à partir de vos documents Google Drive ; vous les vérifierez avant de publier.`,
     },
+    neon: {
+        path: "verify-neon",
+        ask: (photos) => `Vérifier avec Gemini Neon (${photos}) ? Gemini Neon, plus fort mais plus lent, lit ensuite les questions et propose les réponses à partir de vos documents Google Drive ; vous les vérifierez avant de publier.`,
+    },
 };
 
 // one photo, fetched behind the bearer token; version: changes when the pages move up after a removal
@@ -44,7 +49,7 @@ function Photo({ path, version, alt, className }) {
 export function PhotoCollector({ exam, onChange }) {
     const [queue, setQueue] = useState(null);   // { done, total } while sending
     const [error, setError] = useState(null);
-    const [finishing, setFinishing] = useState(null);   // the reader asked ("ai", "google") until the reading starts
+    const [finishing, setFinishing] = useState(null);   // the reader asked ("ai", "google", "neon") until the reading starts
     const [version, setVersion] = useState(0);
     const camera = useRef(null);
     const gallery = useRef(null);
@@ -144,6 +149,10 @@ export function PhotoCollector({ exam, onChange }) {
             )}
 
             <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
+                <Button variant="outline" onClick={() => finish("neon")} disabled={busy || count === 0}
+                    title={count === 0 ? "Ajoutez au moins une photo" : "Gemini Neon, plus fort mais plus lent, lit les photos et propose les réponses à partir de vos documents Google Drive"}>
+                    {finishing === "neon" ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <BrainCircuit aria-hidden="true" />}Vérifier avec Gemini Neon
+                </Button>
                 <Button variant="outline" onClick={() => finish("google")} disabled={busy || count === 0}
                     title={count === 0 ? "Ajoutez au moins une photo" : "Gemini lit les photos et propose les réponses à partir de vos documents Google Drive"}>
                     {finishing === "google" ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <BookOpenCheck aria-hidden="true" />}Vérifier avec Google

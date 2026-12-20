@@ -125,12 +125,22 @@ public class ExamImageService {
     // Gemini, from the Google Drive documents
     @Transactional
     public ExamDetail finishWithGoogle(String examId) {
+        return finishWithGemini(examId, QcmExtractionService.Engine.GOOGLE);
+    }
+
+    // "Vérifier avec Gemini Neon" (D-75): the same, read and answered by gemini-4-neon
+    @Transactional
+    public ExamDetail finishWithNeon(String examId) {
+        return finishWithGemini(examId, QcmExtractionService.Engine.NEON);
+    }
+
+    private ExamDetail finishWithGemini(String examId, QcmExtractionService.Engine engine) {
         if (!GoogleAiConfig.keySet(geminiKey))
             throw new ConflictException("Gemini n'est pas configuré sur le serveur (GEMINI_API_KEY) : utilisez « Terminer et lire le sujet ».");
         Exam exam = collecting(examId);
         if (imageRepository.countByExamId(examId) == 0)
             throw new IllegalArgumentException("Ajoutez au moins une photo du sujet.");
-        examService.startExtraction(exam, QcmExtractionService.Engine.GOOGLE);
+        examService.startExtraction(exam, engine);
         return examService.detail(examRepository.save(exam), true);
     }
 

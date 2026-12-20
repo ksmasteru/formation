@@ -79,4 +79,18 @@ class GoogleAccessTest {
         verify(imageService, org.mockito.Mockito.times(2)).finishWithGoogle("e1");
         verify(imageService, never()).finish("e1");
     }
+
+    @Test
+    void verifyingWithGeminiNeonIsForTheStaff() throws Exception {
+        when(imageService.finishWithNeon("e1")).thenThrow(
+            new ConflictException("Gemini n'est pas configuré sur le serveur (GEMINI_API_KEY) : utilisez « Terminer et lire le sujet »."));
+
+        postAs(owner, "/api/v1/exams/e1/photos/verify-neon").andExpect(status().isConflict());
+        postAs(assistant, "/api/v1/exams/e1/photos/verify-neon").andExpect(status().isConflict());
+        postAs(student, "/api/v1/exams/e1/photos/verify-neon").andExpect(status().isForbidden());
+        postAs(admin, "/api/v1/exams/e1/photos/verify-neon").andExpect(status().isForbidden());
+        verify(imageService, org.mockito.Mockito.times(2)).finishWithNeon("e1");
+        verify(imageService, never()).finishWithGoogle("e1");
+        verify(imageService, never()).finish("e1");
+    }
 }
