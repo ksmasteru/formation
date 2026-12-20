@@ -131,8 +131,8 @@ Ids are UUID strings (varchar).
 
 The Google Drive reference documents (D-73) are apart: Gemini embeds them (`gemini-embedding-001`,
 768 dimensions) into a JSON file (`app.rag.vector-store-path`, the `rag_data` volume), global to the
-platform, used only by "Vérifier avec Google", never by the Q&A. `gemini-helium` reads the photos,
-`gemini-4-carbon` proposes the answers, 10 questions a call, the calls side by side (D-74).
+platform, used only by "Vérifier avec Google", never by the Q&A. `gemini-helium` reads the photos and
+proposes the answers, 10 questions a call, the calls side by side (D-74).
 
 QCM and CORRECTION files are never embedded, so they can't reach the Q&A. They are stored by
 `ExamService` (PDF only) and read through the exam endpoints, which check the rules: a student gets

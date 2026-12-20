@@ -810,7 +810,7 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   `QcmImageReader`'s instructions and JSON. Only the schema's form differs: Spring AI hands it to the
   Gemini SDK's `Schema`, which takes no `"type": [..., "null"]`, so a field that would be null is
   left out instead. Same checks, marks stripped, one retry, "too long" (`MAX_TOKENS`) as with OpenAI.
-  **Answers:** `GeminiAnswerService` (`gemini-4-carbon` since D-74), 10 questions a call, the calls
+  **Answers:** `GeminiAnswerService` (`gemini-helium` since D-74), 10 questions a call, the calls
   side by side (D-74). For each question (its text and options as the query, a batch's queries
   embedded together) the 3 closest Drive excerpts scoring at least 0.55 go into the prompt with their
   file's name, at most 20 a call: every question's closest first, then every question's second, one
@@ -866,6 +866,9 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   folder); about $0.51 the test with Carbon (79 000 tokens in, 6 700 out), $0.33 with Helium (which
   thinks three times longer). Carbon for its reasoning, Helium a setting away when speed matters
   more. Neon and Carbon need a paid key (429 on a free one).
+  **Then Helium answers too** (the same day): in production Carbon took over 2 minutes to answer the
+  questions of one photo, and the owner found it slow and dear. Helium gave the same answers in every
+  test, faster and for about 2.7 times less; Carbon stays a setting (`GEMINI_ANSWER_MODEL`).
   **Faster answers:** 10 questions a call instead of 15, and the calls side by side (6 at a time, all
   tests together) instead of one after another: a 60-question test waits for one round of calls.
   More excerpts a call (20 instead of 12), every question's closest first, a passage once.
