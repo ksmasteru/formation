@@ -13,13 +13,14 @@ import org.springframework.ai.embedding.EmbeddingResponse;
 
 // Gemini's embeddings in the tests: every request (one API call) is recorded, and a text's vector counts
 // its words (each word in one of 64 slots), so texts sharing words come out close. A text matching
-// "failing" makes its call throw, as a quota error would.
+// "failing" makes its call throw "failure" (by default a quota error).
 class FakeEmbeddings implements EmbeddingModel {
 
     static final int SLOTS = 64;
 
     final List<List<String>> calls = new ArrayList<>();
     Predicate<String> failing = t -> false;
+    String failure = "429 quota exceeded";
 
     @Override
     public EmbeddingResponse call(EmbeddingRequest request) {
@@ -28,7 +29,7 @@ class FakeEmbeddings implements EmbeddingModel {
         for (int i = 0; i < request.getInstructions().size(); i++) {
             String text = request.getInstructions().get(i);
             if (failing.test(text))
-                throw new RuntimeException("429 quota exceeded");
+                throw new RuntimeException(failure);
             out.add(new Embedding(vector(text), i));
         }
         return new EmbeddingResponse(out);

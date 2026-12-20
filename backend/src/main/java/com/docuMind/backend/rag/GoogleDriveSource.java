@@ -18,7 +18,8 @@ import com.google.auth.oauth2.GoogleCredentials;
 import com.google.auth.oauth2.ServiceAccountCredentials;
 
 // The real Drive folder (docs/DESIGN.md D-73), read with a service account's JSON key and the read-only
-// scope: the folder must be shared with that account's e-mail. Built for one sync, then dropped.
+// scope: the folder must be shared with that account's e-mail (its sub-folders come with it). Built for
+// one sync, then dropped.
 public class GoogleDriveSource implements DriveSource {
 
     // a Drive id: letters, digits, "-" and "_" (also keeps the query below safe)
@@ -47,12 +48,19 @@ public class GoogleDriveSource implements DriveSource {
     }
 
     @Override
-    public List<DriveFile> list() throws IOException {
+    public String rootId() {
+        return folderId;
+    }
+
+    @Override
+    public List<DriveFile> children(String parentId) throws IOException {
+        if (!ID.matcher(parentId).matches())   // ids come from Drive itself; checked as they go into the query
+            throw new IOException("identifiant de dossier inattendu");
         List<DriveFile> out = new ArrayList<>();
         String page = null;
         do {
             FileList result = drive.files().list()
-                .setQ("'" + folderId + "' in parents and trashed = false")
+                .setQ("'" + parentId + "' in parents and trashed = false")
                 .setFields("nextPageToken, files(id, name, mimeType, modifiedTime, size)")
                 .setPageSize(200)
                 .setSupportsAllDrives(true)

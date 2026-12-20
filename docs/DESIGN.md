@@ -806,25 +806,31 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   with the **trainer's reference documents from one Google Drive folder** in the answer prompt.
   "Terminer et lire le sujet", `QcmImageReader`, `AiAnswerService` and every other OpenAI use are
   unchanged; "Relire les photos" still reads with OpenAI.
-  **Reading:** `GeminiPhotoReader`, one multimodal call (`gemini-3.8-flash`, the photos inline) with
+  **Reading:** `GeminiPhotoReader`, one multimodal call (`gemini-helium` since D-74, the photos inline) with
   `QcmImageReader`'s instructions and JSON. Only the schema's form differs: Spring AI hands it to the
   Gemini SDK's `Schema`, which takes no `"type": [..., "null"]`, so a field that would be null is
   left out instead. Same checks, marks stripped, one retry, "too long" (`MAX_TOKENS`) as with OpenAI.
-  **Answers:** `GeminiAnswerService`, 15 questions a call. For each question (its text and options as
-  the query, a batch's queries embedded together) the 3 closest Drive excerpts scoring at least 0.55,
-  at most 12 a call, go into the prompt with their file's name. An answer based on one ends with
-  "(source : <file>)" in its reason. With nothing indexed (or a failed search) Gemini answers alone,
-  and the key's warnings say so first.
-  **The Drive documents:** `POST /api/rag/sync-drive` (SUPER_ADMIN, OWNER) reads the folder
-  (`GOOGLE_DRIVE_FOLDER_ID`) with a service account's JSON key (`GOOGLE_DRIVE_CREDENTIALS_PATH`,
-  scope `drive.readonly`; the folder is shared with the account's e-mail as a reader). Read: Google
-  Docs (exported as text), PDF (PDFBox), Word `.docx` (`DocxText`), text and Markdown; not read, and
-  listed in the answer with why: other types, sub-folders, scanned PDFs (no text), files over 50 MB.
+  **Answers:** `GeminiAnswerService` (`gemini-4-carbon` since D-74), 10 questions a call, the calls
+  side by side (D-74). For each question (its text and options as the query, a batch's queries
+  embedded together) the 3 closest Drive excerpts scoring at least 0.55 go into the prompt with their
+  file's name, at most 20 a call: every question's closest first, then every question's second, one
+  passage once even when copies of a file hold it. An answer based on one ends with "(source :
+  <file>)" in its reason. With nothing indexed (or a failed search) Gemini answers alone, and the
+  key's warnings say so first. A batch that fails leaves only its own questions to tick by hand.
+  **The Drive documents:** `POST /api/rag/sync-drive` (SUPER_ADMIN, OWNER), and every 6 hours
+  `DriveSyncJob` (D-74), reads the folder (`GOOGLE_DRIVE_FOLDER_ID`) and its sub-folders, 10 levels
+  deep (D-74), with a service account's JSON key (`GOOGLE_DRIVE_CREDENTIALS_PATH`, scope
+  `drive.readonly`; the folder is shared with the account's e-mail as a reader). A file's name carries
+  its sub-folders (`COURS1/Diabète.pdf`), the source an answer cites. Read: Google Docs (exported as
+  text), PDF (PDFBox), Word `.docx` (`DocxText`), text and Markdown; not read, and listed in the
+  answer with why: other types, scanned PDFs (no text), files over 50 MB.
   Each file's text is cut by `TokenTextSplitter`, embedded by `gemini-embedding-001` (768 dimensions)
   in a few batched calls, and kept in a `SimpleVectorStore` saved as one JSON file
   (`app.rag.vector-store-path`, the `rag_data` volume at `/app/data`), loaded at startup. A sync reads
   again only a file whose `modifiedTime` moved, drops the chunks of a file gone from the folder, and
-  keeps a file's previous chunks when Gemini fails on its new version. One sync at a time (409).
+  keeps a file's previous chunks when Gemini fails on its new version (after waiting and trying again
+  when Gemini is only busy or over its quota, D-74). The store is saved every 10 files and at the end.
+  One sync at a time (409).
   **Global on purpose**, like `platform_question` (§5.1): the platform's reference documents, the
   same for every formation, outside the database. No formation's data goes there: a formation's own
   course documents stay in its tenant-scoped chunks and the Q&A, and the photos are never indexed.
@@ -843,6 +849,30 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   **The model** (checked against the API on 2026-12-19, on the server's key): `gemini-2.5-flash` is
   closed to new keys (404), `gemini-3.5-flash` answered 503 "high demand" (Spring AI then retries for
   minutes), `gemini-3.8-flash` read a test photo in 4 to 14 s and answered in about 10 s, citing the
-  Drive file where one covered the question. It is the default, changeable without a rebuild
-  (`GEMINI_CHAT_MODEL`). No temperature is set: Gemini 3 runs at its default (1.0), and below it can
+  Drive file where one covered the question. It was the default until D-74, changeable without a
+  rebuild (`GEMINI_CHAT_MODEL`). No temperature is set: Gemini 3 runs at its default (1.0), and below it can
   loop until the output limit; the thinking level is LOW for the reading (Pro models refuse MINIMAL).
+
+### 2026-12-20 — Gemini's models, the Drive sub-folders, faster answers (owner's request)
+- D-74. Revises D-73. **The models**, measured on 2026-12-20 with a paid key on the same test (12
+  questions on two phone-like photos, answered with the Drive documents, each model twice):
+  `gemini-helium` read them in 7 s and answered in 12 to 14 s; `gemini-4-carbon` 9 s and 10 to 19 s;
+  `gemini-4-neon` 15 s and 24 to 27 s; all twelve right every time, the ten the documents cover cited.
+  On the free key, `gemini-3.8-flash` took 3 to 4.5 minutes for the same test. So **`gemini-helium`
+  reads** the photos (Google's fast model, the successor of 3.8 Flash; `GEMINI_CHAT_MODEL`) and
+  **`gemini-4-carbon` answers** (Google's strongest reasoning model; `GEMINI_ANSWER_MODEL`, set per
+  call). On 48 questions (8 photos, the 119-file Drive folder): read in 17-18 s; answered in 28 s by
+  Carbon, 17 s by Helium, 44 right with both (the four misses one question whose note had left the
+  folder); about $0.51 the test with Carbon (79 000 tokens in, 6 700 out), $0.33 with Helium (which
+  thinks three times longer). Carbon for its reasoning, Helium a setting away when speed matters
+  more. Neon and Carbon need a paid key (429 on a free one).
+  **Faster answers:** 10 questions a call instead of 15, and the calls side by side (6 at a time, all
+  tests together) instead of one after another: a 60-question test waits for one round of calls.
+  More excerpts a call (20 instead of 12), every question's closest first, a passage once.
+  **Sub-folders:** the owner moved the documents into a sub-folder (`COURS1`, 119 files), which D-73
+  did not read; a sync would have emptied the store. The sync now walks the folder's sub-folders (10
+  levels; a file or folder in two folders once), waits and tries again when Gemini answers 429 or 503
+  (15 s, 30 s, 60 s, 120 s, then the file is left for the next sync), and saves the store every 10
+  files. **Every 6 hours** (`app.rag.drive.sync-cron`, `-` to turn it off) `DriveSyncJob` syncs on a
+  thread of its own (the scheduler's single thread also releases the results, D-64), so what changes
+  in Drive reaches the answers without anyone asking.

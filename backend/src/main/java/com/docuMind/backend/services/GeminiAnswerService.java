@@ -8,6 +8,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,8 +21,11 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import com.docuMind.backend.rag.DriveVectorStore;
 import com.docuMind.backend.services.AiAnswerService.Suggestion;
@@ -34,12 +43,28 @@ public class GeminiAnswerService {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiAnswerService.class);
 
-    // questions per call (fewer than AiAnswerService's 30: the excerpts make the prompt longer)
-    static final int BATCH = 15;
-    // excerpts: per question, closeness needed, and in all per call
+    // questions per call (fewer than AiAnswerService's 30: the excerpts make the prompt longer; the calls
+    // run side by side, so smaller batches also come back sooner)
+    static final int BATCH = 10;
+    // excerpts: per question, closeness needed, and in all per call (each question's best one first)
     static final int PER_QUESTION = 3;
     static final double MIN_SCORE = 0.55;
-    static final int PER_CALL = 12;
+    static final int PER_CALL = 20;
+    // calls to Gemini at the same time, all tests together (6 batches = 90 questions in one round); idle
+    // threads end, and none keeps the server from stopping
+    static final int PARALLEL = 6;
+    private static final ExecutorService CALLS = calls();
+
+    private static ExecutorService calls() {
+        AtomicInteger n = new AtomicInteger();
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(PARALLEL, PARALLEL, 60, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+            Thread t = new Thread(r, "gemini-answers-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
 
     static final String REFERENCES = """
         REFERENCE DOCUMENTS follow the questions: excerpts of the trainer's course documents, each with its
@@ -50,11 +75,20 @@ public class GeminiAnswerService {
     private final ChatClient gemini;
     private final DriveVectorStore store;
     private final ObjectMapper json;
+    // the model that answers (GEMINI_ANSWER_MODEL); blank: the one that read the photos (GEMINI_CHAT_MODEL)
+    private final String model;
 
-    public GeminiAnswerService(@Qualifier("geminiChatClient") ChatClient gemini, DriveVectorStore store, ObjectMapper json) {
+    public GeminiAnswerService(ChatClient gemini, DriveVectorStore store, ObjectMapper json) {
+        this(gemini, store, json, null);
+    }
+
+    @Autowired
+    public GeminiAnswerService(@Qualifier("geminiChatClient") ChatClient gemini, DriveVectorStore store, ObjectMapper json,
+                               @Value("${app.gemini.answer-model:}") String model) {
         this.gemini = gemini;
         this.store = store;
         this.json = json;
+        this.model = StringUtils.hasText(model) ? model.strip() : null;
     }
 
     // whether any Drive document is indexed (else the answers come without references: a warning says so)
@@ -63,11 +97,20 @@ public class GeminiAnswerService {
     }
 
     // question number (1..n, the list's order) -> its suggestion; a question left out, or answered with
-    // letters it doesn't have, gets none (the trainer ticks it)
+    // letters it doesn't have, gets none (the trainer ticks it). The batches are asked at the same time
+    // (a 60-question test waits for one call, not four in a row); a batch that fails leaves only its own
+    // questions without a suggestion, and when all fail there is none (the key is then ticked by hand)
     public Map<Integer, Suggestion> suggest(List<Extracted> questions) {
+        List<CompletableFuture<Map<Integer, Suggestion>>> calls = new ArrayList<>();
+        for (int from = 0; from < questions.size(); from += BATCH) {
+            int first = from, end = Math.min(questions.size(), from + BATCH);
+            calls.add(CompletableFuture.supplyAsync(() -> batch(questions, first, end), CALLS).exceptionally(e -> {
+                log.warn("Gemini's answers to questions {} to {} failed", first + 1, end, e);
+                return Map.of();
+            }));
+        }
         Map<Integer, Suggestion> out = new HashMap<>();
-        for (int from = 0; from < questions.size(); from += BATCH)
-            out.putAll(batch(questions, from, Math.min(questions.size(), from + BATCH)));
+        calls.forEach(c -> out.putAll(c.join()));
         return out;
     }
 
@@ -94,6 +137,7 @@ public class GeminiAnswerService {
                     .append(d.getText()).append("\n\n");
         }
         GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
+            .model(model)   // null: the client's model
             .maxOutputTokens(24000)
             .responseMimeType("application/json")
             .responseSchema(AiAnswerService.SCHEMA)
@@ -109,26 +153,37 @@ public class GeminiAnswerService {
         return parse(response.getResult().getOutput().getText(), questions, from, to);
     }
 
-    // the best excerpts for these questions: each question's closest ones, then the best of all, at most
-    // PER_CALL; none when nothing is indexed or the search fails (the answers then come without)
+    // the excerpts for these questions, at most PER_CALL: every question's closest one first, then every
+    // question's second, and so on (so no question's excerpts are crowded out by another's); one passage
+    // once, even when two copies of a file hold it; none when nothing is indexed or the search fails (the
+    // answers then come without)
     List<Document> excerpts(List<String> queries) {
         if (store.isEmpty())
             return List.of();
-        Map<String, Document> best = new LinkedHashMap<>();
+        List<List<Document>> found;
         try {
-            for (List<Document> found : store.search(queries, PER_QUESTION, MIN_SCORE))
-                for (Document d : found)
-                    best.merge(d.getId(), d, (a, b) -> score(a) >= score(b) ? a : b);
+            found = store.search(queries, PER_QUESTION, MIN_SCORE).stream()
+                .map(l -> l.stream().sorted(Comparator.comparingDouble(GeminiAnswerService::score).reversed()).toList())
+                .toList();
         } catch (RuntimeException e) {
             log.warn("Drive search failed: answering without references", e);
             return List.of();
         }
-        return best.values().stream().sorted(Comparator.comparingDouble(GeminiAnswerService::score).reversed())
-            .limit(PER_CALL).toList();
+        Map<String, Document> kept = new LinkedHashMap<>();   // the passage's text -> it
+        for (int rank = 0; rank < PER_QUESTION && kept.size() < PER_CALL; rank++)
+            for (List<Document> forOne : found)
+                if (rank < forOne.size() && kept.size() < PER_CALL)
+                    kept.putIfAbsent(passage(forOne.get(rank)), forOne.get(rank));
+        return List.copyOf(kept.values());
     }
 
     private static double score(Document d) {
         return d.getScore() == null ? 0 : d.getScore();
+    }
+
+    // a passage's text, spaces aside: the same in a file and in its copy
+    private static String passage(Document d) {
+        return d.getText() == null ? d.getId() : d.getText().replaceAll("\\s+", " ").strip();
     }
 
     // Gemini's answers to questions from..to-1, checked as AiAnswerService checks OpenAI's

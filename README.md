@@ -85,10 +85,10 @@ Docker Compose.
      git ignores `secrets/`). `.env`: `GOOGLE_DRIVE_CREDENTIALS_PATH=/app/secrets/drive-sa.json`.
    - In Google Drive: share the folder with the service account's e-mail
      (`…@….iam.gserviceaccount.com`) as a reader; the end of its URL (`…/folders/<id>`) →
-     `GOOGLE_DRIVE_FOLDER_ID`. Google Docs, PDF, Word `.docx`, text and Markdown are read; not
-     sub-folders or scanned PDFs.
-   - `docker compose up -d backend`, then index the folder, again after each change in it (as the
-     owner, or the SUPER_ADMIN):
+     `GOOGLE_DRIVE_FOLDER_ID`. Google Docs, PDF, Word `.docx`, text and Markdown are read, in the
+     folder and its sub-folders; not scanned PDFs.
+   - `docker compose up -d backend`, then index the folder (as the owner, or the SUPER_ADMIN). After
+     that the backend syncs it every 6 hours by itself; run this again to see a change at once:
      ```bash
      TOKEN=$(curl -s localhost:8180/api/auth/login -H 'Content-Type: application/json' \
        -d '{"email":"…","password":"…"}' | python3 -c "import json,sys; print(json.load(sys.stdin)['accessToken'])")

@@ -16,6 +16,8 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -188,42 +190,119 @@ class GoogleVerificationTest {
 
     @Test
     void manyQuestionsAreAnsweredInBatchesEachWithItsOwnExcerpts() {
+        int next = GeminiAnswerService.BATCH + 1;   // the second batch's first question
         when(store.isEmpty()).thenReturn(false);
         when(store.search(anyList(), anyInt(), anyDouble())).thenAnswer(i -> ((List<?>) i.getArgument(0)).stream()
             .map(q -> List.<Document>of()).toList());
         List<Extracted> questions = new ArrayList<>();
-        for (int i = 1; i <= 20; i++)
+        for (int i = 1; i <= GeminiAnswerService.BATCH + 5; i++)
             questions.add(new Extracted(i, null, "Question inventée " + i + " ?", List.of("oui", "non"), null));
-        when(gemini.call(any(Prompt.class))).thenReturn(
-            QcmExtractionServiceTest.reply("{\"answers\": [{\"no\": 1, \"letters\": [\"A\"], \"explanation\": \"x\"},"
-                + " {\"no\": 16, \"letters\": [\"A\"], \"explanation\": \"hors du lot\"}]}", "STOP"),
-            QcmExtractionServiceTest.reply("{\"answers\": [{\"no\": 16, \"letters\": [\"b\"], \"explanation\": \"\"}]}", "STOP"));
+        // the batches are asked at the same time: each reply goes by the questions its prompt holds
+        when(gemini.call(any(Prompt.class))).thenAnswer(i -> secondBatch(i.getArgument(0))
+            ? QcmExtractionServiceTest.reply("{\"answers\": [{\"no\": " + next + ", \"letters\": [\"b\"], \"explanation\": \"\"}]}", "STOP")
+            : QcmExtractionServiceTest.reply("{\"answers\": [{\"no\": 1, \"letters\": [\"A\"], \"explanation\": \"x\"},"
+                + " {\"no\": " + next + ", \"letters\": [\"A\"], \"explanation\": \"hors du lot\"}]}", "STOP"));
 
         Map<Integer, AiAnswerService.Suggestion> out = answers.suggest(questions);
 
-        assertThat(out).containsOnlyKeys(1, 16);   // the first batch's answer to 16 is not taken
-        assertThat(out.get(16)).isEqualTo(new AiAnswerService.Suggestion("B", null));
+        assertThat(out).containsOnlyKeys(1, next);   // the first batch's answer to the second's question is not taken
+        assertThat(out.get(next)).isEqualTo(new AiAnswerService.Suggestion("B", null));
         ArgumentCaptor<List<String>> queries = ArgumentCaptor.captor();
         verify(store, times(2)).search(queries.capture(), anyInt(), anyDouble());
-        assertThat(queries.getAllValues()).extracting(List::size).containsExactly(GeminiAnswerService.BATCH, 5);
-        assertThat(queries.getAllValues().get(1).get(0)).isEqualTo("Question inventée 16 ?\noui\nnon");
+        assertThat(queries.getAllValues()).extracting(List::size).containsExactlyInAnyOrder(GeminiAnswerService.BATCH, 5);
+        assertThat(queries.getAllValues()).extracting(q -> q.get(0))
+            .containsExactlyInAnyOrder("Question inventée 1 ?\noui\nnon", "Question inventée " + next + " ?\noui\nnon");
+    }
+
+    static boolean secondBatch(Prompt p) {
+        return p.getUserMessage().getText().startsWith("Question " + (GeminiAnswerService.BATCH + 1) + "\n");
     }
 
     @Test
-    void theBestExcerptsAreKeptOnceEach() {
+    void theBatchesAreAskedAtTheSameTime() throws Exception {
+        when(store.isEmpty()).thenReturn(true);
+        List<Extracted> questions = new ArrayList<>();
+        for (int i = 1; i <= 3 * GeminiAnswerService.BATCH; i++)
+            questions.add(new Extracted(i, null, "Question inventée " + i + " ?", List.of("oui", "non"), null));
+        CountDownLatch allAsked = new CountDownLatch(3);
+        when(gemini.call(any(Prompt.class))).thenAnswer(i -> {
+            allAsked.countDown();   // a batch answers only once the three are being asked
+            if (!allAsked.await(10, TimeUnit.SECONDS))
+                throw new IllegalStateException("the batches were asked one after another");
+            String first = ((Prompt) i.getArgument(0)).getUserMessage().getText().lines().findFirst().orElseThrow();
+            int no = Integer.parseInt(first.substring("Question ".length()));
+            return QcmExtractionServiceTest.reply("{\"answers\": [{\"no\": " + no + ", \"letters\": [\"A\"], \"explanation\": \"x\"}]}", "STOP");
+        });
+
+        assertThat(answers.suggest(questions)).containsOnlyKeys(1, 1 + GeminiAnswerService.BATCH, 1 + 2 * GeminiAnswerService.BATCH);
+    }
+
+    @Test
+    void aFailedBatchLeavesOnlyItsOwnQuestionsWithoutAnswers() {
+        when(store.isEmpty()).thenReturn(true);
+        List<Extracted> questions = new ArrayList<>();
+        for (int i = 1; i <= 2 * GeminiAnswerService.BATCH; i++)
+            questions.add(new Extracted(i, null, "Question inventée " + i + " ?", List.of("oui", "non"), null));
+        when(gemini.call(any(Prompt.class))).thenAnswer(i -> {
+            if (secondBatch(i.getArgument(0)))
+                throw new RuntimeException("503 UNAVAILABLE");
+            return QcmExtractionServiceTest.reply("{\"answers\": [{\"no\": 2, \"letters\": [\"B\"], \"explanation\": \"x\"}]}", "STOP");
+        });
+
+        assertThat(answers.suggest(questions)).containsOnlyKeys(2);
+    }
+
+    @Test
+    void whenEveryBatchFailsTheKeyIsTickedByHand() {
+        when(gemini.call(any(Prompt.class))).thenReturn(QcmExtractionServiceTest.reply(READ, "STOP"))
+            .thenThrow(new RuntimeException("503 UNAVAILABLE"));
+
+        Outcome o = service.extractImagesWithGoogle(PHOTOS, List.of());
+
+        assertThat(o.error()).isNull();
+        assertThat(o.questions()).hasSize(3);
+        assertThat(o.key()).isEmpty();
+        assertThat(o.keyWarnings()).contains(QcmExtractionService.NO_AI_ANSWERS);
+    }
+
+    @Test
+    void everyQuestionGetsItsBestExcerptFirstAndAPassageComesOnce() {
         when(store.isEmpty()).thenReturn(false);
         List<Document> many = new ArrayList<>();
-        for (int i = 0; i < 20; i++)
-            many.add(excerpt("m" + i, "Cours.pdf", "extrait " + i, 0.56 + i / 100.0));
-        when(store.search(anyList(), anyInt(), anyDouble())).thenReturn(List.of(
+        for (int i = 0; i < 3; i++)
+            many.add(excerpt("m" + i, "Cours.pdf", "extrait " + i, 0.99 - i / 100.0));
+        List<List<Document>> found = new ArrayList<>(List.of(
             List.of(excerpt("c1", "A.pdf", "un", 0.60), excerpt("c2", "B.pdf", "deux", 0.95)),
-            List.of(excerpt("c1", "A.pdf", "un", 0.90)), many));
+            List.of(excerpt("c1", "A.pdf", "un", 0.90)),
+            many,
+            List.of(excerpt("k1", "Guide.pdf", "le  même\npassage", 0.70)),
+            List.of(excerpt("k2", "Guide (1).pdf", "le même passage", 0.70))));   // a copy of Guide.pdf
+        for (int q = 0; q < 20; q++)
+            found.add(List.of(excerpt("q" + q, "Autre.pdf", "pour la question " + q, 0.60)));
+        when(store.search(anyList(), anyInt(), anyDouble())).thenReturn(found);
 
-        List<Document> kept = answers.excerpts(List.of("q1", "q2", "q3"));
+        List<Document> kept = answers.excerpts(List.of("une liste de questions"));
 
         assertThat(kept).hasSize(GeminiAnswerService.PER_CALL);
-        assertThat(kept).extracting(Document::getId).doesNotHaveDuplicates().startsWith("c2", "c1");
-        assertThat(kept.get(1).getScore()).isEqualTo(0.90);   // c1 with its better score
+        // every question's best one first (c2 for the first, c1 for the second, m0, the guide once), the
+        // weaker matches of the first questions only when there is room left
+        assertThat(kept).extracting(Document::getId).startsWith("c2", "c1", "m0", "k1", "q0").doesNotContain("k2", "m1", "m2");
+        assertThat(kept).extracting(Document::getId).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void theAnswersComeFromTheirOwnModelWhenOneIsSet() {
+        when(store.isEmpty()).thenReturn(true);
+        when(gemini.call(any(Prompt.class))).thenReturn(QcmExtractionServiceTest.reply(ANSWERS, "STOP"));
+        GeminiAnswerService carbon = new GeminiAnswerService(ChatClient.create(gemini), store, json, " gemini-4-carbon ");
+
+        carbon.suggest(List.of(new Extracted(1, null, "Question ?", List.of("oui", "non"), null)));
+        answers.suggest(List.of(new Extracted(1, null, "Question ?", List.of("oui", "non"), null)));
+
+        ArgumentCaptor<Prompt> prompts = ArgumentCaptor.forClass(Prompt.class);
+        verify(gemini, times(2)).call(prompts.capture());
+        assertThat(prompts.getAllValues()).extracting(p -> ((GoogleGenAiChatOptions) p.getOptions()).getModel())
+            .containsExactly("gemini-4-carbon", null);   // none set: the client's own (the reading model)
     }
 
     // Spring AI hands responseSchema to Gemini as the SDK's Schema: Gemini's schemas must convert to it

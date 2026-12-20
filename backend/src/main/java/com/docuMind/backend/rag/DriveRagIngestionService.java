@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.LongConsumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,10 +23,11 @@ import com.docuMind.backend.exception.ConflictException;
 import com.docuMind.backend.rag.DriveSource.DriveFile;
 import com.google.api.client.googleapis.json.GoogleJsonResponseException;
 
-// Fills the Drive vector store from the Google Drive folder (docs/DESIGN.md D-73), on demand
-// (POST /api/rag/sync-drive). Only what changed is read again: a new file, a file whose modifiedTime
-// moved; a file gone from the folder (or trashed) loses its chunks. Each file's text is cut into chunks
-// (TokenTextSplitter), embedded by Gemini in batches and saved with the store's JSON file. One sync at a time.
+// Fills the Drive vector store from the Google Drive folder and its sub-folders (docs/DESIGN.md D-73),
+// on demand (POST /api/rag/sync-drive) and every few hours (DriveSyncJob). Only what changed is read
+// again: a new file, a file whose modifiedTime moved; a file gone from the folder (or trashed) loses its
+// chunks. Each file's text is cut into chunks (TokenTextSplitter), embedded by Gemini in batches and saved
+// with the store's JSON file. One sync at a time.
 @Service
 public class DriveRagIngestionService {
 
@@ -40,6 +42,13 @@ public class DriveRagIngestionService {
     private final String geminiKey;
     private final ReentrantLock running = new ReentrantLock();
 
+    // the store is written every this many files indexed, and at the end
+    static final int SAVE_EVERY = 10;
+    // the waits before each new try of a file Gemini was too busy to embed (then it is left for the next sync)
+    static final long[] WAITS_MS = {15_000, 30_000, 60_000, 120_000};
+    // how a wait is done (the tests don't wait)
+    LongConsumer pause = DriveRagIngestionService::sleep;
+
     public DriveRagIngestionService(DriveVectorStore store,
                                     @Value("${app.rag.drive.folder-id:}") String folderId,
                                     @Value("${app.rag.drive.credentials-path:}") String credentialsPath,
@@ -48,6 +57,11 @@ public class DriveRagIngestionService {
         this.folderId = folderId;
         this.credentialsPath = credentialsPath;
         this.geminiKey = geminiKey;
+    }
+
+    // whether Gemini and the Drive folder are set up (the scheduled sync does nothing otherwise)
+    public boolean configured() {
+        return GoogleAiConfig.keySet(geminiKey) && StringUtils.hasText(folderId) && StringUtils.hasText(credentialsPath);
     }
 
     // the configured folder, read with the service account's key
@@ -88,12 +102,9 @@ public class DriveRagIngestionService {
             Map<String, DriveVectorStore.Entry> known = store.files();
             Set<String> kept = new HashSet<>();
             List<String> skipped = new ArrayList<>();
-            int added = 0, updated = 0, unchanged = 0, read = 0;
+            int added = 0, updated = 0, unchanged = 0, read = 0, sinceSave = 0;
+            log.info("Drive sync: {} files in the folder and its sub-folders", files.size());
             for (DriveFile f : files) {
-                if (DriveSource.FOLDER.equals(f.mimeType())) {
-                    skipped.add(f.name() + " : dossier (les sous-dossiers ne sont pas lus)");
-                    continue;
-                }
                 if (!DriveTexts.supported(f.mimeType())) {
                     skipped.add(f.name() + " : type non pris en charge (PDF, Word .docx, Google Docs, texte)");
                     continue;
@@ -121,10 +132,8 @@ public class DriveRagIngestionService {
                     skipped.add(f.name() + " : aucun texte (un PDF scanné n'est pas lu)");
                     continue;
                 }
-                try {
-                    store.replaceFile(f.id(), f.modifiedTime(), chunks(f, text));
-                } catch (RuntimeException e) {
-                    log.warn("embedding Drive file {} failed", f.id(), e);
+                List<Document> chunks = chunks(f, text);
+                if (!embed(f, chunks)) {
                     skipped.add(f.name() + " : non indexé (Gemini n'a pas répondu)");
                     continue;
                 }
@@ -132,6 +141,15 @@ public class DriveRagIngestionService {
                     added++;
                 else
                     updated++;
+                log.info("Drive sync: {} indexed ({} chunks), file {} of {}", f.name(), chunks.size(), files.indexOf(f) + 1, files.size());
+                if (++sinceSave == SAVE_EVERY) {   // a long first sync keeps what it did if the server stops half way
+                    sinceSave = 0;
+                    try {
+                        store.save();
+                    } catch (IOException e) {
+                        log.warn("Drive vector store not saved half way (saved at the end)", e);
+                    }
+                }
             }
             int removed = 0;
             for (String id : known.keySet())
@@ -148,6 +166,44 @@ public class DriveRagIngestionService {
             return new SyncResult(read, added, updated, unchanged, removed, store.chunkCount(), skipped);
         } finally {
             running.unlock();
+        }
+    }
+
+    // a file's chunks embedded and stored, in place of its previous ones; when Gemini is busy or over its
+    // per-minute quota (429, 503), the file waits and is tried again, so a big folder is indexed in one
+    // sync; any other error, or still busy after the last try, leaves it out (its previous chunks stay)
+    boolean embed(DriveFile f, List<Document> chunks) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                store.replaceFile(f.id(), f.modifiedTime(), chunks);
+                return true;
+            } catch (RuntimeException e) {
+                if (attempt == WAITS_MS.length || !busy(e)) {
+                    log.warn("embedding Drive file {} failed", f.id(), e);
+                    return false;
+                }
+                log.info("Gemini busy while embedding {}: trying again in {} s", f.name(), WAITS_MS[attempt] / 1000);
+                pause.accept(WAITS_MS[attempt]);
+            }
+        }
+    }
+
+    // a rate limit or an overloaded model, anywhere in the exception's causes
+    static boolean busy(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String m = String.valueOf(t.getMessage()).toUpperCase();
+            if (m.contains("429") || m.contains("503") || m.contains("RESOURCE_EXHAUSTED") || m.contains("UNAVAILABLE")
+                    || m.contains("QUOTA") || m.contains("RATE LIMIT"))
+                return true;
+        }
+        return false;
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
