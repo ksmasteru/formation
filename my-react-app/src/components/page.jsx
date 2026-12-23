@@ -1,11 +1,32 @@
-// The pages' common parts: header, loading list, error banner, one-off notice, empty state.
+// The pages' common parts: header, way back, loading list, error banner, empty state.
 // They wear the app's theme (index.css): hairline panels, color kept for status.
+import { Link } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { NAV_LINKS } from "../roleTabs";
 
-export const PageHeader = ({ title, subtitle }) => (
-    <header>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
-    </header>
+// a page's title, with its menu icon (page: its key in NAV_LINKS), one short sentence that says what it holds, and its
+// main actions beside them, visible on arrival (the model, DESIGN D-76)
+export const PageHeader = ({ page, title, subtitle, children }) => {
+    const Icon = NAV_LINKS[page]?.icon;
+    return (
+        <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <div className="min-w-0">
+                <h1 className="flex items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
+                    {Icon && <Icon className="size-5 shrink-0 text-primary" aria-hidden="true" />}
+                    <span className="min-w-0 break-words">{title}</span>
+                </h1>
+                {subtitle && <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p>}
+            </div>
+            {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+        </header>
+    );
+};
+
+// above a page opened from a list
+export const BackLink = ({ to, children }) => (
+    <Link to={to} className="mb-3 inline-flex items-center gap-1 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <ArrowLeft className="size-4" aria-hidden="true" />{children}
+    </Link>
 );
 
 export const ListSkeleton = () => (
@@ -26,13 +47,6 @@ export const ErrorBanner = ({ message, onRetry }) => (
             </button>
         )}
     </div>
-);
-
-// a one-off confirmation passed through navigation state ("Le compte de … est supprimé.")
-export const Notice = ({ children }) => (
-    <p role="status" className="mt-6 rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-sm text-ok">
-        {children}
-    </p>
 );
 
 export const EmptyState = ({ icon, title, hint }) => (

@@ -320,7 +320,7 @@ Optional since D-50: the `RÉPONSES` section of the standard format is the usual
   correct ones highlighted, marked right / wrong / blank / cancelled; "Mes erreurs" shows the wrong
   and blank ones only. Same view after a practice attempt. It replaces the correction document.
   "Télécharger en PDF" saves the whole report (every question, whatever the filter) as a PDF (D-67).
-- **Student tabs** (bottom bar on mobile): Examens, Entraînement (exam list + "Au hasard"; per exam
+- **Student tabs** (icons in a bar at the bottom of a phone, a left menu on a computer, D-76): Examens, Entraînement (exam list + "Au hasard"; per exam
   "S'entraîner" and "S'entraîner sur mes erreurs", D-68), Ma
   progression (a card per exam: official score, practice best / last / count, a small bar trend).
 - **Trainer results:** score per student; a student's answers next to the key; the error rate per
@@ -628,7 +628,7 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   The old addresses `/tests/:id/resultats…` redirect there.
 
 ### 2026-11-30 — notifications, courses, branches and themes (owner's requests)
-- D-60. **In-app notifications** (no e-mail): a bell in the header with the unread count (checked
+- D-60. **In-app notifications** (no e-mail): an icon in the header (an inbox since D-76) with the unread count (checked
   every 30 s while the page is visible), a panel of the latest 50, a click opens the page and marks
   it read; "Tout marquer comme lu". Written in the same transaction as their event (`notification`,
   V5): to the **students**, a test published, their copy graded (with the score), a key fix that
@@ -646,8 +646,8 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   themes classify courses and tests; the per-question topics of the dashboard (D-46) stay separate.
 - D-63. **Announcements to the whole formation** (session dates, reminders): the trainer or an
   assistant writes a title and a message (`announcement`, V7); every other member, students and
-  staff, gets a notification; everyone reads them all on the Annonces page (`/annonces`, a sidebar
-  tab for staff, reached from the bell by students, whose bottom bar is full). Deleting one takes its
+  staff, gets a notification; everyone reads them all on the Annonces page (`/annonces`, a tab
+  for staff, reached from the notifications by students, whose bottom bar is full). Deleting one takes its
   notifications with it. No editing: delete and write again.
 
 ### 2026-12-03 — when the results go out (owner's request)
@@ -892,3 +892,27 @@ The proposals P-E7 to P-E9 were answered by the owner: see D-38 to D-40. The sam
   trainer sees as answers to tick by hand). Endpoint (OWNER, ASSISTANT):
   `POST /api/v1/exams/{id}/photos/verify-neon`, 409 without a Gemini key like `…/verify-google`.
   Engine `NEON` beside `OPENAI` and `GOOGLE`; its warnings say "Gemini Neon (Google)".
+
+### 2026-12-23 — the interface follows PHOVA Rapports (owner's request)
+- D-76. **PHOVA Rapports is the model of the interface**: its look and its layout, as written in the owner's
+  UI practices (`github.com/ksmasteru/ui-practices`, private; the P-numbers below are its `PRACTICES.md`).
+  The colours and fonts were already its own; the frame and the pages now are too. No endpoint, role or rule
+  changes: the same actions send the same requests.
+  **One frame for every role** (it was a top bar for students and the SUPER_ADMIN, a sidebar for staff).
+  On a **computer** (from 1024 px), a left menu with icons and names, reducible to its icons (Ctrl+B, remembered,
+  P11). On a **phone** and a tablet held upright, the pages are icons in a bar at the bottom, the current one named,
+  five places then "Plus" (P10); no ☰. The SUPER_ADMIN has one page: no menu, no bar, no search.
+  **Search in the header** (P14), from any page: tests, students (staff), courses and documents, accents and case
+  ignored, made in the browser from the lists the pages already load. On a phone, a magnifier opens it.
+  **What waits is counted** on the menu and the bar: for staff the tests to check before publishing (a draft, or a
+  reading that failed), for a student the tests not sent yet.
+  **A big screen shows more** (P12): from 1280 px the lists are tables, and answering a test, its report and the
+  imports have two panes, with the progress, the question numbers and "Envoyer mes réponses" always in view. Under
+  that, cards; a name is written whole, its status under it.
+  **Every page:** its title, one short sentence, the filters in one frame, the count, then the list. Forms to add
+  something (a course, an announcement) open from a button in the title's row.
+  **Fingers** (P1, P2): 44 px to touch without pressing the neighbour, 16 px in a phone's fields (an iPhone zooms
+  under that). **Contrast** (P3) at 4.5:1. **The connection's state** is always visible (P6). "Done" messages are
+  toasts at the bottom of the screen (P9). The login page and the last messages in English are in French.
+  Left as they are, for the owner to decide: "Envoyer mes réponses" stays at the end of the questions on a phone,
+  and a test is one page, not sections.

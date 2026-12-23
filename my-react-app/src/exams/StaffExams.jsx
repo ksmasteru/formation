@@ -57,10 +57,10 @@ export default function StaffExams() {
     };
 
     return (
-        <Layout active="tests" wide>
-            <PageHeader title="Importer des tests"
-                subtitle="Un test en PDF ou en Word avec sa section RÉPONSES, ou des photos de ses pages : chaque question rejoint la banque de questions, dans sa branche et son thème. Vous vérifiez ensuite les réponses, puis vous donnez son titre au test en le publiant." />
-            <form onSubmit={create} className="mt-6 space-y-4 rounded-lg border bg-card p-4">
+        <Layout active="tests">
+            <PageHeader page="tests" title="Importer des tests" subtitle="Un test en PDF, en Word ou en photos : vous vérifiez ses questions, puis vous le publiez." />
+            <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+            <form onSubmit={create} className="min-w-0 space-y-4 rounded-lg border bg-card p-4">
                 <div className="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Source du test">
                     {[["file", "Fichier PDF ou Word", FileText], ["photos", "Photos du sujet", Camera]].map(([value, label, Icon]) => (
                         <button key={value} type="button" aria-pressed={source === value} onClick={() => { setSource(value); setError(null); }}
@@ -108,7 +108,7 @@ export default function StaffExams() {
             </form>
 
             {/* what the bank allows: see its questions by theme, and make a test from them */}
-            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+            <aside className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-1">
                 <Link to="/tests/banque" className="flex items-start gap-3 rounded-lg border bg-card p-4 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
                     <Database className="mt-0.5 size-5 text-primary" aria-hidden="true" />
                     <span>
@@ -123,8 +123,9 @@ export default function StaffExams() {
                         <span className="mt-0.5 block text-sm text-muted-foreground">Des questions tirées au hasard dans les thèmes de votre choix, prêtes à publier.</span>
                     </span>
                 </Link>
+                <p className="text-sm text-muted-foreground sm:col-span-2 xl:col-span-1">Vos tests (à vérifier, publiés) sont dans <Link to="/resultats" className="text-primary hover:underline">Tests</Link>.</p>
+            </aside>
             </div>
-            <p className="mt-4 text-sm text-muted-foreground">Vos tests (à vérifier, publiés) sont dans l'onglet <Link to="/resultats" className="text-primary hover:underline">Tests</Link>.</p>
         </Layout>
     );
 }
@@ -156,7 +157,7 @@ function FormatHelp() {
     return (
         <details className="text-xs text-muted-foreground sm:col-span-3">
             <summary className="cursor-pointer font-medium text-foreground">Le format conseillé (lu instantanément, sans erreur de recopie)</summary>
-            <div className="mt-2 grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="mt-2 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <pre className="overflow-x-auto rounded-md bg-foreground/[0.04] p-3 font-data text-[11px] leading-relaxed text-foreground">{SAMPLE}</pre>
                 <ul className="list-disc space-y-1 pl-4">
                     <li>Chaque question commence par son numéro et un tiret : <code>1-</code> (ou <code>1.</code>). Dans Word, la numérotation automatique convient.</li>

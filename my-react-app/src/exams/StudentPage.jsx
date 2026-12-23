@@ -5,11 +5,13 @@
 //                                           exams: [{ examId, title, status, score, total, submittedAt, gradedAt }] }
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { ErrorBanner, ListSkeleton } from "../components/page";
+import { BackLink, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Pill, Score, StatTile } from "../components/exam";
+import DeskTable, { TwoLines } from "../components/DeskTable";
+import { DESK, useMinWidth } from "../useMinWidth";
 import { dateTime } from "../lib/exams";
 import { serverMessage } from "../lib/format";
 
@@ -17,8 +19,17 @@ import { serverMessage } from "../lib/format";
 const STATUS = { GRADED: ["ok", "Corrigé"], SUBMITTED: ["primary", "Envoyé, à corriger"], IN_PROGRESS: ["warn", "En cours"], NOT_STARTED: ["neutral", "Non commencé"] };
 const SENT = ["SUBMITTED", "GRADED"];
 
+const sentLine = (e) => (e.submittedAt ? `Envoyé le ${dateTime(e.submittedAt)}` : e.status === "IN_PROGRESS" ? "Ses réponses seront visibles une fois envoyées" : "Pas encore commencé");
+
+const COLUMNS = [
+    { key: "title", label: "Test", width: "minmax(0,2fr)", cell: (e) => <TwoLines strong main={e.title} sub={sentLine(e)} /> },
+    { key: "status", label: "État", width: "minmax(0,1fr)", cell: (e) => <Pill tone={STATUS[e.status][0]}>{STATUS[e.status][1]}</Pill> },
+    { key: "score", label: "Note", width: "9rem", end: true, cell: (e) => (e.status === "GRADED" ? <Score score={e.score} total={e.total} /> : "—") },
+];
+
 export default function StudentPage() {
     const { id } = useParams();
+    const desk = useMinWidth(DESK);
     const [student, setStudent] = useState(null);
     const [error, setError] = useState(null);
 
@@ -29,18 +40,13 @@ export default function StudentPage() {
     useEffect(load, [load]);
 
     return (
-        <Layout active="students" wide>
-            <Link to="/etudiants" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-                <ArrowLeft className="size-4" aria-hidden="true" />Étudiants
-            </Link>
+        <Layout active="students">
+            <BackLink to="/etudiants">Étudiants</BackLink>
             {error && <div className="mt-4"><ErrorBanner message={error} onRetry={load} /></div>}
             {!student && !error && <div className="mt-4"><ListSkeleton /></div>}
             {student && (
                 <>
-                    <header className="mt-3">
-                        <h1 className="text-xl font-semibold tracking-tight text-foreground">{student.name}</h1>
-                        <p className="mt-1 text-sm text-muted-foreground">{student.email}</p>
-                    </header>
+                    <PageHeader page="students" title={student.name} subtitle={student.email} />
                     <div className="mt-5 grid grid-cols-3 gap-2 sm:max-w-xl">
                         <StatTile label="Tests envoyés" value={`${student.submitted}/${student.published}`} />
                         <StatTile label="Corrigés" value={student.graded} />
@@ -49,19 +55,23 @@ export default function StudentPage() {
 
                     <section className="mt-8">
                         <h2 className="text-sm font-semibold text-foreground">Ses tests</h2>
-                        <ul className="mt-2 divide-y rounded-lg border bg-card">
+                        {desk && <DeskTable className="mt-2" label="Ses tests" columns={COLUMNS} rows={student.exams} keyOf={(e) => e.examId} empty="Aucun test publié pour l'instant."
+                            to={(e) => (SENT.includes(e.status) ? `/resultats/${e.examId}/${id}` : null)}
+                            state={() => ({ from: { to: `/etudiants/${id}`, label: student.name } })} />}
+                        {!desk && <ul className="mt-2 divide-y rounded-lg border bg-card">
                             {student.exams.map((e) => {
                                 const [tone, label] = STATUS[e.status];
                                 const content = (
                                     <>
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-medium text-foreground">{e.title}</p>
-                                            <p className="truncate text-xs text-muted-foreground">
-                                                {e.submittedAt ? `Envoyé le ${dateTime(e.submittedAt)}` : e.status === "IN_PROGRESS" ? "Ses réponses seront visibles une fois envoyées" : "Pas encore commencé"}
-                                            </p>
+                                        {/* on a phone the status goes under the name, which would be cut beside it */}
+                                        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                                            <div className="min-w-0 sm:flex-1">
+                                                <p className="[overflow-wrap:anywhere] text-sm font-medium text-foreground">{e.title}</p>
+                                                <p className="text-xs text-muted-foreground">{sentLine(e)}</p>
+                                            </div>
+                                            <Pill tone={tone}>{label}</Pill>
                                         </div>
-                                        <Pill tone={tone}>{label}</Pill>
-                                        <span className="w-24 text-right">{e.status === "GRADED" && <Score score={e.score} total={e.total} />}</span>
+                                        <span className="shrink-0 text-right sm:w-24">{e.status === "GRADED" && <Score score={e.score} total={e.total} />}</span>
                                         <ChevronRight className={`size-4 shrink-0 ${SENT.includes(e.status) ? "text-muted-foreground" : "invisible"}`} aria-hidden="true" />
                                     </>
                                 );
@@ -75,7 +85,7 @@ export default function StudentPage() {
                                 );
                             })}
                             {student.exams.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Aucun test publié pour l'instant.</li>}
-                        </ul>
+                        </ul>}
                     </section>
                 </>
             )}

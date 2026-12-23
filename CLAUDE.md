@@ -47,6 +47,8 @@ Frontend: `cd my-react-app && npm run lint && npm run build`.
 - **Roles:** `@PreAuthorize("hasRole(...)")` on controllers. Role strings aren't compile-checked:
   grep after any role change.
 - **Files:** only `FileKind.COURSE` files are chunked and embedded. QCM / CORRECTION files must never reach the Q&A.
+- **Interface:** it follows PHOVA Rapports (DESIGN D-76, the owner's `ui-practices` skill): read that before changing a
+  page. A phone (icons in a bar at the bottom) and a computer (left menu, tables, two panes) are two designs of the same page.
 - **Schema:** Hibernate only validates (`ddl-auto=validate`). Every entity change needs a new Flyway migration.
 - **This runs next to DocuMind** on the same Docker daemon: scope docker commands to this compose
   project, never touch `documind_*` containers or volumes, and don't touch `~/Desktop/documind`.

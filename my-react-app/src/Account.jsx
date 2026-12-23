@@ -1,4 +1,4 @@
-// "Mon compte", for every role (the person icon in the header): who the session belongs to, and
+// "Mon compte", for every role (the initial in the header): who the session belongs to, and
 // "Changer mon mot de passe". An account created by someone else starts with the password they set;
 // choosing one's own here is recommended.
 //
@@ -10,9 +10,8 @@ import { CheckCircle2, KeyRound } from "lucide-react";
 import Layout from "./Layout";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "./apiClient";
-import { ErrorBanner, ListSkeleton } from "@/components/page";
+import { ErrorBanner, ListSkeleton, PageHeader } from "@/components/page";
 import { formatDay, localIso, serverMessage } from "@/lib/format";
-import { MicroLabel } from "@/components/panel";
 import { ROLE_LABEL } from "./roleTabs";
 
 const MIN_PASSWORD = 8;
@@ -101,14 +100,13 @@ export default function Account() {
 
     return (
         <Layout active="account">
-            <MicroLabel>Mon compte</MicroLabel>
-            <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{account?.name ?? "Mon compte"}</h1>
+            <PageHeader title="Mon compte" subtitle="Votre identité et votre mot de passe." />
 
-            <div className="mt-4">
+            <div className="mt-6 max-w-5xl">
                 {error && <ErrorBanner message={error} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />}
                 {!account && !error && <ListSkeleton />}
                 {account && (
-                    <div className="grid gap-4 lg:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
                         <section className="rounded-md border border-border bg-card px-4 py-3" aria-labelledby="identity">
                             <h2 id="identity" className="text-sm font-semibold text-foreground">Identité</h2>
                             <dl className="mt-1 divide-y divide-border">

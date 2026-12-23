@@ -396,7 +396,7 @@ Owner's idea: one PDF in a fixed layout, read by code, so most tests need no AI 
   `GET /api/v1/notifications`, `…/unread`, `POST …/{id}/read`, `POST …/read-all`. Fired by
   `ExamService.publish`, `AttemptService` (a copy sent, once), `AnswerKeyService` (the copies graded
   when the key is published; the scores a key fix changed, from `RegradeService`), `CourseService`
-  and `QcmExtractionService` (the AI's reading done or failed). `NotificationBell.jsx` in both headers.
+  and `QcmExtractionService` (the AI's reading done or failed). `NotificationBell.jsx` in the header.
 - **Courses** (V6 `course`, `files.kind` LESSON): `CourseService`, `GET/POST /api/v1/courses`,
   `GET /api/v1/courses/{id}/file` (a download), `DELETE /api/v1/courses/{id}`; `Courses.jsx` (`/cours`).
 - **Themes** (V6 `theme`, `exam_theme`): `ThemeService` (find or create by branch and name, whatever

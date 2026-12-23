@@ -16,3 +16,6 @@ export const serverMessage = (err, fallback) => err.response?.data?.message || f
 
 // French plural: 0 and 1 take the singular. plural(3, "étudiant") -> "étudiants"
 export const plural = (n, singular, pluralForm = `${singular}s`) => (n > 1 ? pluralForm : singular);
+
+// what a search compares: no case, accents, dashes, spaces nor punctuation. « Bloc-2 » and « bloc 2 » are the same
+export const squash = (text) => (text ?? "").normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}@]/gu, "");

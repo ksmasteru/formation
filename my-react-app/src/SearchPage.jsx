@@ -3,14 +3,20 @@
 //
 //   list ← GET /api/v1/files?q=…   { files: [{ id, name, size, contentType, kind, createdAt }], filesCount }
 import { useEffect, useRef, useState } from "react";
+import { FileSearch } from "lucide-react";
+import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "@/components/page";
+import { Count, FilterFrame, SearchField } from "@/components/filters";
+import { plural } from "@/lib/format";
 import { apiClient } from "./apiClient";
 import Layout from "./Layout";
 import FilesList from "./FilesList.jsx";
+import { useWords } from "./useWords";
 
 const DEBOUNCE_MS = 300;
 
 export default function SearchPage() {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useWords();
+  const [attempt, setAttempt] = useState(0); // bumped by Réessayer
   const [results, setResults] = useState(null); // null until the first answer
   const [status, setStatus] = useState("loading"); // loading | success | error
   const abortControllerRef = useRef(null);
@@ -38,49 +44,25 @@ export default function SearchPage() {
     return () => clearTimeout(timeoutId);
     // results is only read to know whether this is the first load
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, attempt]);
 
   const files = results?.files ?? [];
 
   return (
     <Layout active="search">
-      <h1 className="text-xl font-semibold text-foreground">Documents</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Les documents de cours de la formation.</p>
-
-      <input
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Rechercher par titre…"
-        aria-label="Rechercher un document"
-        className="mt-4 w-full rounded-md border border-input bg-background px-4 py-2.5 text-sm text-foreground shadow-sm outline-none transition placeholder:text-subtle focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-      />
-
-      <div className="mt-6">
-        {status === "loading" && results === null && (
-          <ul className="space-y-2" role="status" aria-label="Chargement">
-            {[0, 1, 2].map((i) => (
-              <li key={i} className="h-16 animate-pulse rounded-md bg-card" />
-            ))}
-          </ul>
-        )}
-
-        {status === "error" && (
-          <p role="alert" className="rounded-md border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit">
-            Les documents n'ont pas pu être chargés. Réessayez.
-          </p>
-        )}
-
-        {results !== null && status !== "error" && files.length === 0 && (
-          <p className="text-sm text-muted-foreground">
-            {query.trim() ? `Aucun document ne correspond à « ${query.trim()} ».` : "Aucun document pour l'instant."}
-          </p>
-        )}
-
+      <PageHeader page="search" title="Documents" subtitle="Les documents de cours de la formation, à lire ou à télécharger." />
+      <div className="mt-6 space-y-3">
+        <FilterFrame><SearchField label="Chercher un document" placeholder="Titre du document" value={query} onChange={setQuery} /></FilterFrame>
+        {status === "loading" && results === null && <ListSkeleton />}
+        {status === "error" && <ErrorBanner message="Les documents n'ont pas pu être chargés." onRetry={() => setAttempt((n) => n + 1)} />}
+        {results !== null && status !== "error" && files.length === 0 && (query.trim()
+          ? <Count>Aucun document ne correspond à « {query.trim()} ».</Count>
+          : <EmptyState icon={<FileSearch className="size-5" aria-hidden="true" />} title="Aucun document" hint="Les documents de cours de la formation apparaîtront ici." />)}
         {files.length > 0 && status !== "error" && (
-          <ul className="space-y-2">
+          <>
+            <Count>{files.length} {plural(files.length, "document")}</Count>
             <FilesList filesList={files} />
-          </ul>
+          </>
         )}
       </div>
     </Layout>

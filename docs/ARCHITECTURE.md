@@ -145,25 +145,32 @@ the test PDF once the exam is published, the answer PDF once their own submissio
 |---|---|
 | `main.jsx`, `App.jsx` | entry; routes and `ProtectedRoute` (sign-in, password-due redirect, `roleTabs.canOpen`) |
 | `AuthContext.jsx`, `apiClient.js` | session: access token in memory, refresh token in `localStorage`. On 401, one shared refresh (rotation), retried with another tab's newer token, then the request is replayed |
-| `roleTabs.js` | role labels, each role's tabs, sidebar sections; STUDENT is the locked role (own pages only) |
-| `Layout.jsx`, `AppShell.jsx` | top bar (STUDENT, SUPER_ADMIN), sidebar frame (OWNER, ASSISTANT) |
+| `roleTabs.js` | role labels, each role's pages in order of use (a phone shows the first ones), the left menu's groups; STUDENT is the locked role (own pages only) |
+| `Layout.jsx`, `AppShell.jsx`, `PhoneNav.jsx` | the frame of every page, for every role (D-76): the header, the left menu from 1024 px (reducible, Ctrl+B), the bar at the bottom under it; pages 1600 px wide at most |
+| `HeaderSearch.jsx`, `useWords.js` | the header's search, over the lists the API already gives; it opens a list on its words (`?q=`) |
+| `todoCounts.js` | the numbers on the menu's links (tests to check, tests not sent), read every minute from `GET /api/v1/exams` |
+| `ConnectionStatus.jsx`, `done.js` | the « Hors connexion » pill; `done("…")`, the « done » messages (one Toaster, in `App.jsx`) |
+| `useMinWidth.js` | `useMinWidth(DESK)`: from 1280 px a page shows tables or two panes |
 | `LoginPage.jsx`, `LinkLogin.jsx` (`/t/:token`), `FirstPassword.jsx` (`/bienvenue`), `Account.jsx` (`/compte`) | auth and the own account |
 | `Courses.jsx` (`/cours`) | everyone: the courses by branch and theme, downloaded; staff upload and delete |
-| `NotificationBell.jsx` (in both headers) | the caller's notifications, unread count polled every 30 s |
+| `NotificationBell.jsx` (in the header) | the caller's notifications, unread count polled every 30 s |
 | `Announcements.jsx` (`/annonces`) | everyone: the announcements; staff write and delete them |
 | `Formations.jsx` (`/formations`) | SUPER_ADMIN: formations and their owner; new students, each assigned to a formation |
 | `Members.jsx` (`/members`), `MemberProfile.jsx` (`/members/:id`) | OWNER: assistants (created here) and students (created by the SUPER_ADMIN), password reset, login links, deletion |
 | `SearchPage.jsx` (`/documents`), `FilesList.jsx`, `FileItem.jsx`, `UploadPage.jsx` (`/upload`) | course documents: list, viewer (iframe/blob), download, upload |
 | `Ask.jsx`, `AskChat.jsx` (`/ask`) | the Q&A |
-| `components/ui/*` | shadcn/ui primitives; `components/page.jsx`, `components/panel.jsx`, `lib/format.js` shared parts |
+| `components/ui/*` | shadcn/ui primitives; `components/page.jsx` (title, back link, errors, empty lists), `components/filters.jsx` (the filters' frame), `components/DeskTable.jsx` (a list as a table), `components/panel.jsx`, `lib/format.js` shared parts |
 
-The UI is in French. `react-pdf` / `pdfjs-dist` are configured (worker URL in `App.jsx`) for the
+The UI is in French. Its look and layout follow PHOVA Rapports (D-76); `index.css` holds the theme and the
+rules for touch screens: 44 px to touch, 16 px fields, and what sits at the bottom of the screen
+(`--bottom-bar`, `--float-bottom`, `.sticky-actions`). A grid with columns only from a breakpoint takes
+`grid-cols-1` too, or a long line makes the phone's page wider than the screen. `react-pdf` / `pdfjs-dist` are configured (worker URL in `App.jsx`) for the
 coming exam screen (Android Chrome doesn't render PDFs in an iframe, DESIGN D-23). The document
 viewer still uses an iframe.
 
 ### 3.1 Exams (`my-react-app/src/exams/`, shared parts in `components/exam.jsx`, `lib/exams.js`)
 
-Students (a bottom tab bar on a phone): `StudentExams` (/examens), `AttemptPage` (answering, for the
+Students: `StudentExams` (/examens), `AttemptPage` (answering, for the
 submission and practice; autosave one save at a time; no PDF), `ReportPage` (the report after "Me corriger",
 also the trainer's view of a student's copy, with the PDFs for staff only; the student's "Télécharger en PDF",
 made by `ReportPdfWriter` on the server, D-67), `PracticePage` (/entrainement, "Au hasard"),

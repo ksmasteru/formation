@@ -6,14 +6,15 @@
 //   post   → POST   /api/v1/announcements        { title, body }
 //   delete → DELETE /api/v1/announcements/{id}
 import { useCallback, useEffect, useState } from "react";
-import { LoaderCircle, Megaphone, Send, Trash2 } from "lucide-react";
+import { LoaderCircle, Megaphone, Plus, Send, Trash2 } from "lucide-react";
 import Layout from "./Layout";
 import { apiClient } from "./apiClient";
 import { useAuth } from "./AuthContext";
-import { EmptyState, ErrorBanner, ListSkeleton, Notice, PageHeader } from "@/components/page";
+import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { dateTime } from "./lib/exams";
 import { serverMessage } from "./lib/format";
+import { done } from "./done";
 
 const field = "mt-1 w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
@@ -22,7 +23,7 @@ export default function Announcements() {
     const staff = user?.role === "OWNER" || user?.role === "ASSISTANT";
     const [items, setItems] = useState(null);
     const [error, setError] = useState(null);
-    const [notice, setNotice] = useState(null);
+    const [writing, setWriting] = useState(false);
 
     const load = useCallback(() => apiClient.get("/api/v1/announcements").then((r) => { setError(null); setItems(r.data); })
         .catch((e) => setError(serverMessage(e, "Les annonces n'ont pas pu être chargées."))), []);
@@ -32,7 +33,7 @@ export default function Announcements() {
         if (!window.confirm(`Supprimer l'annonce « ${a.title} » ? Elle disparaîtra aussi des notifications.`)) return;
         try {
             await apiClient.delete(`/api/v1/announcements/${a.id}`);
-            setNotice("Annonce supprimée.");
+            done("Annonce supprimée.");
             load();
         } catch (e) {
             setError(serverMessage(e, "L'annonce n'a pas pu être supprimée."));
@@ -41,18 +42,22 @@ export default function Announcements() {
 
     return (
         <Layout active="announcements">
-            <PageHeader title="Annonces" subtitle={staff ? "Un message à toute la formation : chacun le reçoit dans ses notifications."
-                : "Les messages de votre formateur à toute la formation."} />
-            {staff && <NewAnnouncement onPosted={() => { setNotice("Annonce publiée : toute la formation a été prévenue."); load(); }} />}
+            <PageHeader page="announcements" title="Annonces" subtitle={staff ? "Vos messages à toute la formation : chacun les reçoit dans ses notifications."
+                : "Les messages de votre formateur à toute la formation."}>
+                {staff && <Button variant={writing ? "outline" : "default"} aria-expanded={writing} onClick={() => setWriting(!writing)}>
+                    {!writing && <Plus aria-hidden="true" />}{writing ? "Fermer" : "Nouvelle annonce"}
+                </Button>}
+            </PageHeader>
+            {/* kept while closed: what is typed isn't lost */}
+            {staff && <div hidden={!writing}><NewAnnouncement onPosted={() => { setWriting(false); done("Annonce publiée : toute la formation a été prévenue."); load(); }} /></div>}
             <div className="mt-6 space-y-3">
                 {error && <ErrorBanner message={error} onRetry={load} />}
-                {notice && <Notice>{notice}</Notice>}
                 {!items && !error && <ListSkeleton />}
                 {items?.length === 0 && (
                     <EmptyState icon={<Megaphone className="size-5" />} title="Aucune annonce"
-                        hint={staff ? "Écrivez la première avec le formulaire ci-dessus." : "Votre formateur n'a encore rien annoncé."} />
+                        hint={staff ? "Écrivez la première avec « Nouvelle annonce »." : "Votre formateur n'a encore rien annoncé."} />
                 )}
-                {items?.map((a) => (
+                {items?.length > 0 && <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-start">{items.map((a) => (
                     <article key={a.id} className="rounded-lg border bg-card p-4">
                         <header className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -63,7 +68,7 @@ export default function Announcements() {
                         </header>
                         <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-foreground">{a.body}</p>
                     </article>
-                ))}
+                ))}</div>}
             </div>
         </Layout>
     );
@@ -94,7 +99,7 @@ function NewAnnouncement({ onPosted }) {
     };
 
     return (
-        <form onSubmit={submit} className="mt-6 space-y-3 rounded-lg border bg-card p-4">
+        <form onSubmit={submit} className="mt-6 max-w-3xl space-y-3 rounded-lg border bg-card p-4">
             <label className="block text-sm">
                 <span className="text-muted-foreground">Titre</span>
                 <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={150} placeholder="Séance de révision samedi" className={`${field} h-9 py-0`} />

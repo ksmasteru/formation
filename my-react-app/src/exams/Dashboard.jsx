@@ -8,10 +8,22 @@ import Layout from "../Layout";
 import { apiClient } from "../apiClient";
 import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Pill, RateBars, StatTile } from "../components/exam";
+import DeskTable, { Figure, TwoLines } from "../components/DeskTable";
+import { DESK, useMinWidth } from "../useMinWidth";
 import { rate } from "../lib/exams";
 import { plural, serverMessage } from "../lib/format";
 
+const percent = (value) => (value == null ? "—" : `${Math.round(value)} %`);
+
+const COLUMNS = [
+    { key: "title", label: "Test", width: "minmax(0,2.5fr)", cell: (e) => <TwoLines strong main={e.title} /> },
+    { key: "key", label: "Corrigé", width: "minmax(0,1fr)", cell: (e) => <Pill tone={e.keyPublished ? "ok" : "neutral"}>{e.keyPublished ? "Publié" : "À publier"}</Pill> },
+    { key: "graded", label: "Copies corrigées", width: "9rem", end: true, cell: (e) => <Figure>{e.graded}/{e.students}</Figure> },
+    { key: "average", label: "Moyenne", width: "6rem", end: true, cell: (e) => <Figure>{percent(e.averagePercent)}</Figure> },
+];
+
 export default function Dashboard() {
+    const desk = useMinWidth(DESK);
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const load = useCallback(() => {
@@ -24,8 +36,8 @@ export default function Dashboard() {
     const averages = data?.exams.filter((e) => e.averagePercent != null) ?? [];
     const mean = averages.length ? averages.reduce((s, e) => s + e.averagePercent, 0) / averages.length : null;
     return (
-        <Layout active="dashboard" wide>
-            <PageHeader title="Tableau de bord" subtitle="Où vos étudiants se trompent le plus, pour savoir quels cours renforcer. Notes officielles seulement." />
+        <Layout active="dashboard">
+            <PageHeader page="dashboard" title="Tableau de bord" subtitle="Les thèmes et les questions où vos étudiants se trompent le plus, sur leurs notes officielles." />
             {error && <div className="mt-4"><ErrorBanner message={error} onRetry={load} /></div>}
             {!data && !error && <div className="mt-4"><ListSkeleton /></div>}
             {data && (
@@ -34,13 +46,13 @@ export default function Dashboard() {
                         <StatTile label="Étudiants" value={data.students} />
                         <StatTile label="Tests publiés" value={data.exams.length} />
                         <StatTile label="Copies corrigées" value={graded} />
-                        <StatTile label="Moyenne des tests" value={mean == null ? "—" : `${Math.round(mean)} %`} />
+                        <StatTile label="Moyenne des tests" value={percent(mean)} />
                     </div>
                     {graded === 0 ? (
                         <div className="mt-6"><EmptyState icon={<LayoutDashboard className="size-5" />} title="Pas encore de copie corrigée"
                             hint="Publiez un test et son corrigé : les statistiques apparaissent dès que les étudiants se font corriger." /></div>
                     ) : (
-                        <div className="mt-8 grid gap-8 lg:grid-cols-2">
+                        <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-2">
                             <section>
                                 <h2 className="text-sm font-semibold text-foreground">Thèmes à renforcer</h2>
                                 <p className="mt-0.5 text-xs text-muted-foreground">Part des réponses fausses ou vides, tous tests confondus.</p>
@@ -66,22 +78,27 @@ export default function Dashboard() {
                     )}
                     <section className="mt-8">
                         <h2 className="text-sm font-semibold text-foreground">Tests publiés</h2>
-                        <ul className="mt-2 divide-y rounded-lg border bg-card">
+                        {desk && <DeskTable className="mt-2" label="Tests publiés" columns={COLUMNS} rows={data.exams} keyOf={(e) => e.examId} to={(e) => `/resultats/${e.examId}`}
+                            empty={<>Aucun test publié. <Link to="/tests" className="text-primary hover:underline">Importer un test</Link></>} />}
+                        {!desk && <ul className="mt-2 divide-y rounded-lg border bg-card">
                             {data.exams.map((e) => (
                                 <li key={e.examId}>
                                     <Link to={`/resultats/${e.examId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-accent">
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-sm font-medium text-foreground">{e.title}</p>
-                                            <p className="text-xs text-muted-foreground">{e.graded}/{e.students} {plural(e.graded, "corrigé")}</p>
+                                        {/* on a phone the status goes under the name, which would be squeezed beside it */}
+                                        <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                                            <div className="min-w-0 sm:flex-1">
+                                                <p className="[overflow-wrap:anywhere] text-sm font-medium text-foreground">{e.title}</p>
+                                                <p className="text-xs text-muted-foreground">{e.graded}/{e.students} {plural(e.graded, "corrigé")}</p>
+                                            </div>
+                                            {!e.keyPublished && <Pill>Corrigé à publier</Pill>}
                                         </div>
-                                        {!e.keyPublished && <Pill>Corrigé à publier</Pill>}
-                                        <span className="w-16 text-right font-data text-sm font-semibold text-foreground">{e.averagePercent == null ? "—" : `${Math.round(e.averagePercent)} %`}</span>
+                                        <span className="shrink-0 text-right sm:w-16 font-data text-sm font-semibold text-foreground">{percent(e.averagePercent)}</span>
                                         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                                     </Link>
                                 </li>
                             ))}
                             {data.exams.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Aucun test publié. <Link to="/tests" className="text-primary hover:underline">Importer un test</Link></li>}
-                        </ul>
+                        </ul>}
                     </section>
                 </>
             )}

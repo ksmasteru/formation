@@ -14,8 +14,10 @@ import { useAuth } from "./AuthContext";
 import Layout from "./Layout";
 import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "@/components/page";
 import { formatDay, localIso, plural, serverMessage } from "@/lib/format";
-import { MicroLabel } from "@/components/panel";
+import DeskTable, { Figure, TwoLines } from "@/components/DeskTable";
+import { DESK, useMinWidth } from "./useMinWidth";
 import { MIN_PASSWORD } from "./Members";
+import { done } from "./done";
 
 const inputClass = "mt-1.5 h-9 w-full rounded-sm border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 aria-[invalid=true]:border-crit";
 const EMPTY = { name: "", firstName: "", lastName: "", email: "", password: "" };
@@ -65,11 +67,11 @@ function CreateFormation({ onCreated, onCancel }) {
   );
 
   return (
-    <form onSubmit={submit} noValidate className="mt-6 space-y-4 rounded-md border border-border bg-card p-4">
-      <MicroLabel>Nouvelle formation</MicroLabel>
+    <form onSubmit={submit} noValidate className="mt-6 max-w-3xl space-y-4 rounded-md border border-border bg-card p-4">
+      <h2 className="text-sm font-semibold text-foreground">Nouvelle formation</h2>
       {field("name", "Nom de la formation", { placeholder: "Ex. : Concours ISPITS 2027 — Casablanca" })}
       <p className="text-xs text-muted-foreground">Son formateur (propriétaire), qui créera ensuite les comptes de ses assistants :</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {field("firstName", "Prénom")}
         {field("lastName", "Nom")}
         {field("email", "E-mail", { type: "email" })}
@@ -127,8 +129,8 @@ function CreateStudent({ formations, formationId, onCreated, onCancel }) {
   );
 
   return (
-    <form onSubmit={submit} noValidate className="mt-6 space-y-4 rounded-md border border-border bg-card p-4">
-      <MicroLabel>Nouvel étudiant</MicroLabel>
+    <form onSubmit={submit} noValidate className="mt-6 max-w-3xl space-y-4 rounded-md border border-border bg-card p-4">
+      <h2 className="text-sm font-semibold text-foreground">Nouvel étudiant</h2>
       <label className="block text-sm font-medium text-foreground">
         Formation (et son formateur)
         <select className={inputClass} value={form.formationId} onChange={set("formationId")} aria-invalid={Boolean(errors.formationId)}>
@@ -136,7 +138,7 @@ function CreateStudent({ formations, formationId, onCreated, onCancel }) {
         </select>
         {errors.formationId && <span className="mt-1 block text-xs font-normal text-crit">{errors.formationId}</span>}
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {field("firstName", "Prénom")}
         {field("lastName", "Nom")}
         {field("email", "E-mail", { type: "email" })}
@@ -160,7 +162,7 @@ export default function Formations() {
   const [creating, setCreating] = useState(false);
   // the student form: null closed, "" any formation, else that formation preselected
   const [addingStudentTo, setAddingStudentTo] = useState(null);
-  const [notice, setNotice] = useState(null);
+  const desk = useMinWidth(DESK);
 
   useEffect(() => {
     if (!isAdmin) return; // about to redirect below
@@ -175,33 +177,44 @@ export default function Formations() {
   if (isLoading) return null;
   if (!isAdmin) return <Navigate to="/" replace />;
 
-  return (
-    <Layout active="formations" wide>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <PageHeader title="Formations" subtitle="Chaque formation a son formateur, ses assistants et ses étudiants. Vous créez les étudiants et les rattachez à une formation." />
-        <div className="flex flex-wrap gap-2">
-          {addingStudentTo === null && formations?.length > 0 && (
-            <Button size="sm" variant="outline" onClick={() => { setCreating(false); setAddingStudentTo(""); }}><UserRoundPlus aria-hidden="true" /> Nouvel étudiant</Button>
-          )}
-          {!creating && <Button size="sm" onClick={() => { setAddingStudentTo(null); setCreating(true); }}><Plus aria-hidden="true" /> Nouvelle formation</Button>}
-        </div>
-      </div>
+  // the form opens at the top of the page, wherever the button was
+  const addStudent = (id) => { setCreating(false); setAddingStudentTo(id); window.scrollTo({ top: 0 }); };
+  const addButton = (f) => (
+    <Button size="sm" variant="outline" className="relative z-[1]" onClick={() => addStudent(f.id)} aria-label={`Nouvel étudiant dans ${f.name}`}>
+      <UserRoundPlus aria-hidden="true" /> Étudiant
+    </Button>
+  );
+  const createdOn = (f) => formatDay(localIso(new Date(f.createdAt)));
+  const columns = [
+    { key: "name", label: "Formation", width: "minmax(0,1.6fr)", cell: (f) => <TwoLines strong main={f.name} sub={`Créée le ${createdOn(f)}`} /> },
+    { key: "owner", label: "Formateur", width: "minmax(0,1.4fr)", cell: (f) => <TwoLines main={f.ownerName} sub={f.ownerEmail} /> },
+    { key: "students", label: "Étudiants", width: "6rem", end: true, cell: (f) => <Figure>{f.students}</Figure> },
+    { key: "assistants", label: "Assistants", width: "6.5rem", end: true, cell: (f) => <Figure>{f.assistants}</Figure> },
+    { key: "add", label: "Ajouter", width: "8rem", end: true, cell: addButton },
+  ];
 
-      {notice && <p role="status" className="mt-4 rounded-sm border border-ok/30 bg-ok/10 px-3 py-2 text-sm text-foreground">{notice}</p>}
+  return (
+    <Layout active="formations">
+      <PageHeader page="formations" title="Formations" subtitle="Chaque formation, son formateur, ses assistants et ses étudiants.">
+        {addingStudentTo === null && formations?.length > 0 && (
+          <Button variant="outline" onClick={() => addStudent("")}><UserRoundPlus aria-hidden="true" /> Nouvel étudiant</Button>
+        )}
+        {!creating && <Button onClick={() => { setAddingStudentTo(null); setCreating(true); }}><Plus aria-hidden="true" /> Nouvelle formation</Button>}
+      </PageHeader>
 
       {addingStudentTo !== null && formations?.length > 0 && (
         <CreateStudent key={addingStudentTo} formations={formations} formationId={addingStudentTo || null}
           onCancel={() => setAddingStudentTo(null)}
           onCreated={(student, formation) => {
             setAddingStudentTo(null);
-            setNotice(`Compte créé pour ${student.name} (${student.email}) dans « ${formation?.name} ».`);
+            done(`Compte créé pour ${student.name}`, { description: `${student.email}, dans « ${formation?.name} ».` });
             setAttempt((n) => n + 1);
           }} />
       )}
 
       {creating && (
         <CreateFormation onCancel={() => setCreating(false)}
-          onCreated={() => { setCreating(false); setAttempt((n) => n + 1); }} />
+          onCreated={(formation) => { setCreating(false); setAttempt((n) => n + 1); done(`« ${formation?.name ?? "La formation"} » est créée.`); }} />
       )}
 
       <div className="mt-6">
@@ -212,22 +225,24 @@ export default function Formations() {
             hint="Créez la première, avec son formateur." />
         )}
         {formations?.length > 0 && (
+          <p className="mb-3 text-sm text-muted-foreground">{formations.length} {plural(formations.length, "formation")}</p>
+        )}
+        {formations?.length > 0 && desk && <DeskTable label="Formations" columns={columns} rows={formations} keyOf={(f) => f.id} />}
+        {formations?.length > 0 && !desk && (
           <ul className="divide-y divide-border rounded-md border border-border bg-card">
             {formations.map((f) => (
               <li key={f.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                 <div className="min-w-0">
-                  <p className="truncate font-medium text-foreground">{f.name}</p>
+                  <p className="[overflow-wrap:anywhere] font-medium text-foreground">{f.name}</p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {f.ownerName ? `${f.ownerName} · ${f.ownerEmail}` : "Sans formateur"} · créée le {formatDay(localIso(new Date(f.createdAt)))}
+                    {f.ownerName ? `${f.ownerName} · ${f.ownerEmail}` : "Sans formateur"} · créée le {createdOn(f)}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="font-data text-xs text-muted-foreground">
                     {f.students} {plural(f.students, "étudiant")} · {f.assistants} {plural(f.assistants, "assistant")}
                   </span>
-                  <Button size="sm" variant="ghost" onClick={() => { setCreating(false); setAddingStudentTo(f.id); }}>
-                    <UserRoundPlus aria-hidden="true" /> Étudiant
-                  </Button>
+                  {addButton(f)}
                 </div>
               </li>
             ))}

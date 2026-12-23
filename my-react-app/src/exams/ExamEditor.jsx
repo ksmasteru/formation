@@ -10,12 +10,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
-    ArrowDown, ArrowLeft, ArrowUp, Ban, ChartColumn, ChevronDown, CircleCheck, Download, FileUp, LoaderCircle, Lock, Pencil, Plus, RotateCw, Save,
+    ArrowDown, ArrowUp, Ban, ChartColumn, ChevronDown, CircleCheck, Download, FileUp, LoaderCircle, Lock, Pencil, Plus, RotateCw, Save,
     Send, Sparkles, Trash2, TriangleAlert, X,
 } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { ErrorBanner, ListSkeleton, Notice } from "../components/page";
+import { BackLink, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { Pill, PdfButton, PdfPages } from "../components/exam";
 import { STATUS_LABEL, STATUS_TONE, dateTime, download, letter, localInput, resultsBody, resultsValid, tomorrowAt18 } from "../lib/exams";
@@ -25,6 +25,7 @@ import { BranchThemeFields, ThemeChips, ThemeTagger } from "../components/themes
 import { useThemes } from "../lib/themes";
 import { plural, serverMessage } from "../lib/format";
 import { PhotoCollector, PhotoPages } from "./PhotoExam";
+import { done } from "../done";
 
 let uid = 0;
 // a question of the screen: its text and, on the same object, its answer (one tick per option), so
@@ -64,7 +65,6 @@ export default function ExamEditor() {
     const [choice, setChoice] = useState({ mode: null, at: tomorrowAt18() });
     const [pdf, setPdf] = useState("test-pdf");
     const [error, setError] = useState(null);
-    const [notice, setNotice] = useState(null);
     const [busy, setBusy] = useState(null);
     const [answerPdfResult, setAnswerPdfResult] = useState(null);
     const { themes, reload: reloadThemes } = useThemes();
@@ -90,13 +90,12 @@ export default function ExamEditor() {
         return () => clearInterval(t);
     }, [exam?.status, load]);
 
-    const run = async (name, fn, done) => {
+    const run = async (name, fn, message) => {
         setBusy(name);
         setError(null);
-        setNotice(null);
         try {
             await fn();
-            if (done) setNotice(done);
+            if (message) done(message);
         } catch (err) {
             setError(serverMessage(err, "L'action n'a pas abouti."));
         } finally {
@@ -122,7 +121,7 @@ export default function ExamEditor() {
         return out;
     }, [exam?.warnings]);
 
-    if (!exam || !key) return <Layout active="tests" wide>{error ? <ErrorBanner message={error} onRetry={load} /> : <ListSkeleton />}</Layout>;
+    if (!exam || !key) return <Layout active="tests">{error ? <ErrorBanner message={error} onRetry={load} /> : <ListSkeleton />}</Layout>;
 
     const published = exam.status === "PUBLISHED";
     const photos = exam.testFile === "IMAGES";
@@ -185,10 +184,10 @@ export default function ExamEditor() {
         setPublishing(false);
         await load();
     }, keyComplete && choice.mode === "at" ? `Le test est publié. Résultats le ${dateTime(new Date(choice.at).toISOString())}.` : "Le test est publié.");
-    const setResults = (body, done) => run("results", async () => {
+    const setResults = (body, message) => run("results", async () => {
         await apiClient.put(`/api/v1/exams/${id}/results`, body);
         await load();
-    }, done);
+    }, message);
     const rerun = () => {
         if (!window.confirm(`Relire ${photos ? "les photos" : "le fichier"} ? Les questions et le corrigé actuels seront remplacés.`)) return;
         run("rerun", async () => { await apiClient.post(`/api/v1/exams/${id}/extraction`); await load(); });
@@ -213,24 +212,21 @@ export default function ExamEditor() {
     // a test from photos still collecting them: only the photos, until "Terminer"
     if (exam.status === "COLLECTING")
         return (
-            <Layout active="tests" wide>
-                <Link to="/tests" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Importer des tests</Link>
-                <header className="mt-3 flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <h1 className="text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
-                        <div className="mt-2"><Pill tone={STATUS_TONE[exam.status]}>{STATUS_LABEL[exam.status]}</Pill></div>
-                    </div>
+            <Layout active="tests">
+                <BackLink to="/tests">Importer des tests</BackLink>
+                <PageHeader page="tests" title={exam.title} subtitle="Ajoutez les photos des pages dans l'ordre, puis terminez.">
+                    <Pill tone={STATUS_TONE[exam.status]}>{STATUS_LABEL[exam.status]}</Pill>
                     <Button variant="outline" size="sm" onClick={destroy} disabled={busy != null}><Trash2 aria-hidden="true" />Supprimer</Button>
-                </header>
+                </PageHeader>
                 {error && <div className="mt-4"><ErrorBanner message={error} /></div>}
                 <PhotoCollector exam={exam} onChange={(data) => setExam((e) => ({ ...e, ...data }))} />
             </Layout>
         );
 
     return (
-        <Layout active="tests" full>
-            <Link to="/tests" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Importer des tests</Link>
-            <header className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <Layout active="tests">
+            <BackLink to="/tests">Importer des tests</BackLink>
+            <header className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h1 className="text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
                     {!published && <p className="mt-0.5 text-xs text-muted-foreground">Le titre se donne (ou se change) en publiant le test.</p>}
@@ -258,7 +254,6 @@ export default function ExamEditor() {
 
             <div className="mt-4 space-y-2">
                 {error && <ErrorBanner message={error} />}
-                {notice && <Notice>{notice}</Notice>}
                 {reading && (
                     <p className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm text-muted-foreground">
                         <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
@@ -308,7 +303,7 @@ export default function ExamEditor() {
                 </p>
             )}
 
-            <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
+            <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)]">
                 <div className="min-w-0 space-y-4">
                     {!reading && draft.length > 0 && <AnswerList draft={draft} keyDirty={keyDirty} change={change} />}
                     {exam.locked && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Lock className="size-4" aria-hidden="true" />Des étudiants ont commencé : le texte des questions ne change plus. Les réponses se corrigent encore, et une question fausse s'annule.</p>}
@@ -349,7 +344,7 @@ export default function ExamEditor() {
                     )}
 
                     {!reading && (
-                        <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-background/95 p-2 shadow-md backdrop-blur">
+                        <div data-lines={published ? undefined : "2"} className="sticky-actions flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-background/95 p-2 shadow-md backdrop-blur">
                             {!published && (
                                 <label className="mr-auto flex items-center gap-2 px-1 text-sm text-foreground">
                                     <input type="checkbox" className="size-4 accent-primary" checked={verified} disabled={dirty || draft.length === 0}
@@ -390,7 +385,7 @@ export default function ExamEditor() {
                             <div className="lg:hidden">
                                 <PdfButton path={`/api/v1/exams/${id}/${exam.hasAnswerPdf ? pdf : "test-pdf"}`} title={exam.title} label="Voir le PDF" />
                             </div>
-                            <div className="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border bg-foreground/[0.03] p-2 lg:block">
+                            <div className="sticky top-20 hidden max-h-[calc(100vh-6rem)] overflow-y-auto rounded-lg border bg-foreground/[0.03] p-2 lg:block">
                                 <PdfPages key={`${pdf}-${exam.hasAnswerPdf}`} path={`/api/v1/exams/${id}/${exam.hasAnswerPdf ? pdf : "test-pdf"}`} />
                             </div>
                         </>
@@ -529,7 +524,7 @@ function WordSource({ id, reading }) {
             .catch((err) => setError(serverMessage(err, "Le texte du fichier n'a pas pu être chargé.")));
     }, [id, reading]);
     return (
-        <div className="space-y-2 lg:sticky lg:top-4">
+        <div className="space-y-2 lg:sticky lg:top-20">
             <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium text-foreground">Texte du fichier Word</p>
                 <Button variant="outline" size="sm" onClick={() => download(`/api/v1/exams/${id}/test-pdf`, source?.fileName ?? "test.docx")}>
@@ -538,7 +533,7 @@ function WordSource({ id, reading }) {
             </div>
             {error && <ErrorBanner message={error} />}
             {source && (
-                <pre className="max-h-[calc(100vh-7rem)] overflow-y-auto whitespace-pre-wrap rounded-lg border bg-foreground/[0.03] p-3 font-data text-xs leading-relaxed text-foreground max-lg:max-h-80">
+                <pre className="max-h-[calc(100vh-10rem)] overflow-y-auto whitespace-pre-wrap rounded-lg border bg-foreground/[0.03] p-3 font-data text-xs leading-relaxed text-foreground max-lg:max-h-80">
                     {source.text}
                 </pre>
             )}
@@ -701,9 +696,11 @@ function QuestionReview({ q, i, count, reading, locked, structureLocked, flags, 
             <ul className="mt-1 space-y-1.5">
                 {q.options.map((o, j) => (
                     <li key={j} className={`flex items-center gap-2 rounded-md border px-2 py-1 ${q.correct[j] ? "border-ok/50 bg-ok/10" : "border-transparent"}`}>
-                        <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={q.correct[j]} disabled={reading || q.cancelled}
-                            onChange={() => toggle(j)} aria-label={`${letter(j)} est une bonne réponse`} />
-                        <span className="w-4 font-data text-xs font-semibold text-subtle">{letter(j)}</span>
+                        <label className="flex shrink-0 items-center gap-2">
+                            <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={q.correct[j]} disabled={reading || q.cancelled}
+                                onChange={() => toggle(j)} aria-label={`${letter(j)} est une bonne réponse`} />
+                            <span className="w-4 font-data text-xs font-semibold text-subtle">{letter(j)}</span>
+                        </label>
                         <input value={o} disabled={textDisabled} onChange={(e) => setOption(j, e.target.value)} className={`${field} py-1.5`} aria-label={`Option ${letter(j)}`} />
                         {!structureLocked && !reading && q.options.length > 2 && (
                             <Button variant="ghost" size="icon-sm" aria-label={`Retirer l'option ${letter(j)}`}

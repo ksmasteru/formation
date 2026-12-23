@@ -28,6 +28,8 @@ import QuestionBank from "./exams/QuestionBank";
 import GenerateTest from "./exams/GenerateTest";
 import Courses from "./Courses";
 import Announcements from "./Announcements";
+import ConnectionStatus from "./ConnectionStatus";
+import { Toaster } from "@/components/ui/sonner";
 import { canOpen, homeFor } from "./roleTabs";
 import { pdfjs} from "react-pdf";
 
@@ -107,6 +109,12 @@ export default function App() {
           <Route path="/etudiants/:id" element={<ProtectedRoute><StudentPage /></ProtectedRoute>} />
           <Route path="*" element={<HomeRedirect />} />
         </Routes>
+        <ConnectionStatus />
+        {/* « done » messages, for every page (done.js), above the phone's bar and a page's row of actions; both offsets: a
+            wider screen's, and a phone's */}
+        <Toaster position="bottom-right" visibleToasts={4} containerAriaLabel="Messages"
+          offset={{ bottom: "var(--float-bottom)", right: "1.5rem" }}
+          mobileOffset={{ bottom: "var(--float-bottom)", left: "0.75rem", right: "0.75rem" }} />
       </BrowserRouter>
     </AuthProvider>
     </ThemeProvider>

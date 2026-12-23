@@ -13,9 +13,9 @@ export function ThemeChips({ themes, onRemove, className }) {
         <ul className={cn("flex flex-wrap gap-1.5", className)}>
             {themes.map((t) => (
                 <li key={t.id ?? `${t.branch}-${t.name}`}
-                    className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium",
-                        t.branch === "COMMUN" ? "bg-primary/10 text-primary" : "bg-ok/10 text-ok")}>
-                    <span className="opacity-70">{BRANCH_LABEL[t.branch]} ·</span> {t.name}
+                    className={cn("inline-flex items-center gap-1 rounded-xl px-2 py-0.5 text-xs font-medium",
+                        t.branch === "COMMUN" ? "bg-primary/10 text-primary-ink" : "bg-ok/10 text-ok")}>
+                    <span><span className="font-normal">{BRANCH_LABEL[t.branch]} ·</span> {t.name}</span>
                     {onRemove && (
                         <button type="button" onClick={() => onRemove(t)} aria-label={`Retirer ${t.name}`} className="rounded-full hover:bg-foreground/10">
                             <X className="size-3" />
@@ -32,9 +32,9 @@ export function BranchThemeFields({ branch, onBranch, theme, onTheme, themes, di
     const listId = useId();
     const suggestions = themes.filter((t) => t.branch === branch);
     return (
-        <div className="grid gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[auto_1fr] sm:items-end">
             <div>
-                <span className="text-sm text-muted-foreground">Branche</span>
+                <span className="block text-sm text-muted-foreground">Branche</span>
                 <div className="mt-1 inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Branche">
                     {BRANCHES.map((b) => (
                         <button key={b} type="button" aria-pressed={branch === b} disabled={disabled} onClick={() => onBranch(b)}

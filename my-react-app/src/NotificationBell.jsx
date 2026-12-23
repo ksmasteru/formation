@@ -1,4 +1,4 @@
-// The bell (DESIGN.md D-60), for every member of a formation: the unread count, checked every 30 s
+// The notifications (DESIGN.md D-60), in the header, for every member of a formation: the unread count, checked every 30 s
 // while the page is visible and when the window comes back; a panel with the latest notifications;
 // opening one marks it read and goes to its page.
 //
@@ -7,7 +7,7 @@
 //   read  → POST /api/v1/notifications/{id}/read, POST /api/v1/notifications/read-all
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, BookOpen, CheckCheck, ClipboardCheck, ClipboardList, FileWarning, GraduationCap, Inbox, Megaphone, TrendingUp } from "lucide-react";
+import { BookOpen, CheckCheck, ClipboardCheck, ClipboardList, FileWarning, GraduationCap, Inbox, Megaphone, Send, TrendingUp } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "./apiClient";
@@ -20,7 +20,7 @@ const ICON = {
     EXAM_PUBLISHED: ClipboardList,
     COPY_GRADED: GraduationCap,
     SCORE_CHANGED: TrendingUp,
-    COPIES_SENT: Inbox,
+    COPIES_SENT: Send,
     READING_DONE: ClipboardCheck,
     READING_FAILED: FileWarning,
     COURSE_ADDED: BookOpen,
@@ -82,15 +82,15 @@ export default function NotificationBell({ className }) {
         <>
             <button type="button" onClick={() => setOpen(true)} className={cn("relative", className)}
                 aria-label={unread ? `Notifications : ${unread} non lue${unread > 1 ? "s" : ""}` : "Notifications"} title="Notifications">
-                <Bell className="size-4" />
+                <Inbox className="size-[18px]" aria-hidden="true" />
                 {unread > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-crit px-1 font-data text-[10px] font-semibold leading-none text-white" aria-hidden="true">
+                    <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-data text-[10px] font-bold leading-none text-primary-foreground" aria-hidden="true">
                         {unread > 9 ? "9+" : unread}
                     </span>
                 )}
             </button>
             <Sheet open={open} onOpenChange={setOpen}>
-                <SheetContent className="gap-0 overflow-y-auto font-ui sm:max-w-md">
+                <SheetContent className="w-full gap-0 overflow-y-auto font-ui sm:max-w-md">
                     <SheetHeader className="border-b">
                         <SheetTitle>Notifications</SheetTitle>
                         <SheetDescription>{unread ? `${unread} non lue${unread > 1 ? "s" : ""}` : "Tout est lu."}</SheetDescription>
@@ -102,7 +102,7 @@ export default function NotificationBell({ className }) {
                     {items?.length === 0 && <p className="px-4 py-6 text-sm text-muted-foreground">Aucune notification pour l'instant.</p>}
                     <ul className="divide-y">
                         {items?.map((n) => {
-                            const Icon = ICON[n.type] ?? Bell;
+                            const Icon = ICON[n.type] ?? Inbox;
                             return (
                                 <li key={n.id}>
                                     <button type="button" onClick={() => openOne(n)}

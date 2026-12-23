@@ -7,10 +7,10 @@
    ThemeContext.jsx sets the class (dark by default); index.html sets it before the first paint. */
 @variant dark (&:where(.dark, .dark *));
 
-/* ==== The app's theme, for the whole app ====
+/* ==== The app's theme, for the whole app: the look of PHOVA Rapports, the model (DESIGN D-76) ====
    Two layers, one palette:
-   1. The shadcn/ui tokens below (--background, --primary, --ok…), light and dark. The console
-      (src/dashboard/), the frame (AppShell, TopBar) and the shadcn primitives use them.
+   1. The shadcn/ui tokens below (--background, --primary, --ok…), light and dark. The pages, the frame
+      (AppShell.jsx) and the shadcn primitives use them.
    2. Tailwind's slate scale, redefined in @theme from the same values, so every page written
       with slate-* / dark:slate-* classes takes the console's neutrals without being rewritten:
       slate-50 is the light floor, slate-200 the light hairline, slate-700 the dark hairline,
@@ -27,6 +27,7 @@
   --popover-foreground: #0c0f12;
   --primary: #1a75bc;         /* the blue accent, the only one: links, focus, selection */
   --primary-foreground: #ffffff;
+  --primary-ink: #15639f;     /* the accent as text on its own pale tint (bg-primary/10, /15): 4.5:1 */
   --secondary: #eceff2;
   --secondary-foreground: #0c0f12;
   --muted: #eceff2;
@@ -56,6 +57,7 @@
   --popover-foreground: #e6e9ec;
   --primary: #5bc6e8;         /* the cyan accent on dark */
   --primary-foreground: #0a2630;
+  --primary-ink: #5bc6e8;
   --secondary: #1b2128;
   --secondary-foreground: #e6e9ec;
   --muted: #171c22;
@@ -67,7 +69,7 @@
   --input: #343d47;
   --ring: #5bc6e8;
 
-  --subtle: #7d8792;
+  --subtle: #87919c;
   --ok: #4cc764;
   --warn: #eaa63f;
   --crit: #f47272;
@@ -90,8 +92,8 @@
   --color-slate-900: #0c0f12;
   --color-slate-950: #08090b;
 
-  /* indigo was the older pages' accent (login, documents, upload): it becomes the blue accent's ramp,
-     so those pages share the one accent. 600 = #1a75bc (white text 4.9:1), 700 = its hover. */
+  /* indigo becomes the blue accent's ramp, so a leftover indigo-* class shares the one accent.
+     600 = #1a75bc (white text 4.9:1), 700 = its hover. */
   --color-indigo-50: #eef6fc;
   --color-indigo-100: #d8eaf7;
   --color-indigo-200: #b0d4ee;
@@ -127,6 +129,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-ink: var(--primary-ink);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -221,4 +224,91 @@
 }
 .keyboard-open [data-hide-on-keyboard] {
   display: none;
+}
+
+/* ==== A phone in the hand (ui-practices P1, P2, P8; DESIGN D-76) ==== */
+
+/* A finger needs 44 x 44 px. On a touch screen, what is tapped and is smaller gets an invisible area that brings it to
+   44 px around its centre; the layout doesn't move. In the base layer: a button's own position (absolute, fixed) must
+   win, or a sheet's cross leaves its corner. What draws its own ::after (after: classes) is left alone. A field inside
+   a label that holds a checkbox needs "relative z-[1]" to be reached. */
+@layer base {
+  @media (pointer: coarse) {
+    :where(button, a[href], [role=button], [role=tab], [role=radio], [role=checkbox], summary, label:has(> input[type=checkbox]), label:has(> input[type=radio])):where(:not([class*="after:"])) {
+      position: relative;
+    }
+    :where(button, a[href], [role=button], [role=tab], [role=radio], [role=checkbox], summary, label:has(> input[type=checkbox]), label:has(> input[type=radio])):where(:not([class*="after:"]))::after {
+      content: "";
+      position: absolute;
+      /* --tap-x: 0px on a row of icons that touch each other (the header's): no growth sideways */
+      inset: min(0px, calc((100% - 44px) / 2)) var(--tap-x, min(0px, calc((100% - 44px) / 2)));
+    }
+    /* side by side (chips, answers, actions), those areas would cover each other, and the edge of one control would
+       press its neighbour: there the controls really are 44 px high */
+    :where(.flex-wrap, [role=group], [role=radiogroup]) > :where(button, a[href], label:has(> input[type=checkbox]), label:has(> input[type=radio])) {
+      min-height: 44px;
+    }
+    /* a native list opens from its whole box */
+    :where(select) {
+      min-height: 44px;
+    }
+  }
+}
+
+/* A row of icons side by side (the header's): on a touch screen each is 44 px high, and on a phone as wide as there is
+   room for, 28 to 44 px. They touch, so a tap between two of them goes to one, never to the one after. */
+@media (pointer: coarse) {
+  .tap-row { --tap-x: 0px; gap: 0; }
+  .tap-row .tap-icon { height: 44px; min-width: 44px; }
+}
+@media (pointer: coarse) and (max-width: 767px) {
+  .tap-row { flex: 1 1 0; }
+  .tap-row .tap-icon { flex: 1 1 0; min-width: 28px; max-width: 44px; padding-inline: 0; }
+  .tap-row .tap-icon > .tap-icon { width: 100%; max-width: none; }
+}
+
+/* An iPhone zooms into any field whose text is under 16 px, and the page stays zoomed. Outside the layers: it
+   must win over the fields' own text-sm. */
+@media (max-width: 767px) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* --bottom-bar: the room the phone's bar takes at the bottom of the screen (PhoneNav: 4 rem, its border, the phone's home
+   bar), up to where it hides. Everything that sits at the bottom counts on it. */
+:root {
+  --bottom-bar: 0px;
+}
+@media (max-width: 1023px) {
+  :root:has([data-bottom-bar]) { --bottom-bar: calc(4rem + 1px + env(safe-area-inset-bottom)); }
+}
+:root.keyboard-open {
+  --bottom-bar: 0px;
+}
+
+/* A page's main action, kept in view at the bottom of the screen (ExamEditor, GenerateTest), above the phone's bar; back
+   in its place while the keyboard is open, or on a screen too low for it. */
+@media (min-height: 480px) {
+  .sticky-actions {
+    position: sticky;
+    bottom: calc(var(--bottom-bar) + 0.5rem);
+    z-index: 10;
+  }
+  .keyboard-open .sticky-actions {
+    position: static;
+  }
+}
+
+/* What floats: the network's state (ConnectionStatus.jsx) and the « done » messages (App.jsx). Above the bar, and above
+   the row of actions when the page has one. */
+:root {
+  --float-bottom: calc(var(--bottom-bar) + 0.75rem);
+}
+@media (min-height: 480px) {
+  :root:not(.keyboard-open):has(.sticky-actions) { --float-bottom: calc(var(--bottom-bar) + 4.75rem); }
+  /* a row that takes two lines (a checkbox, then the buttons) */
+  :root:not(.keyboard-open):has(.sticky-actions[data-lines="2"]) { --float-bottom: calc(var(--bottom-bar) + 8.5rem); }
 }

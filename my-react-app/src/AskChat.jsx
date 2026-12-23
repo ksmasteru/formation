@@ -3,6 +3,7 @@
 // them only (POST /api/v1/ask, the RAG). Kept apart from Ask.jsx so it can sit in tighter
 // spaces (compact) without the full-page Layout. fileId scopes the question to one document.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { UserRound } from "lucide-react";
 import { apiClient } from "./apiClient";
 
 // what the backend answers when nothing in the documents bears on the question
@@ -11,15 +12,15 @@ const NO_ANSWER_TEXT = "Les documents de la formation ne traitent pas cette ques
 
 function UserAvatar() {
   return (
-    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-medium text-white dark:bg-slate-600">
-      You
+    <div aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-muted-foreground">
+      <UserRound className="size-4" />
     </div>
   );
 }
 
 function AssistantAvatar() {
   return (
-    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white">
+    <div aria-hidden="true" className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
       <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M12 2a5 5 0 0 0-5 5v2a5 5 0 0 0 10 0V7a5 5 0 0 0-5-5Z" />
@@ -33,9 +34,9 @@ function AssistantAvatar() {
 function TypingDots() {
   return (
     <span className="inline-flex items-center gap-1 py-1">
-      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.3s]" />
-      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400 [animation-delay:-0.15s]" />
-      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" />
+      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
+      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
+      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground" />
     </span>
   );
 }
@@ -124,16 +125,16 @@ export default function AskChat({ compact = false, fileId, fileName, emptyTitle,
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="flex h-full flex-col bg-white dark:bg-slate-900">
+    <div className="flex h-full flex-col">
       {isEmpty ? (
         <div className={`flex flex-1 flex-col items-center justify-center ${compact ? "px-3 text-center" : "px-4"}`}>
           <h1 className={compact
-            ? "text-sm font-semibold text-slate-800 dark:text-slate-100"
-            : "text-3xl font-semibold text-slate-800 dark:text-slate-100"}>
+            ? "text-sm font-semibold text-foreground"
+            : "text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"}>
             {emptyTitle ?? (compact ? (fileName ? `Question sur ${fileName}` : "Question sur les documents") : "Que voulez-vous savoir ?")}
           </h1>
           {(emptyHint || !compact) && (
-            <p className="mt-2 text-sm text-slate-400 dark:text-slate-500">
+            <p className="mt-2 text-sm text-muted-foreground">
               {emptyHint ?? "Posez une question sur les documents de la formation. La réponse vient de ces documents uniquement."}
             </p>
           )}
@@ -167,14 +168,14 @@ export default function AskChat({ compact = false, fileId, fileName, emptyTitle,
                       {!compact && (message.role === "user" ? <UserAvatar /> : <AssistantAvatar />)}
 
                       {message.role === "user" ? (
-                        <div className={`ml-auto whitespace-pre-wrap rounded-2xl bg-slate-100 px-4 py-2.5 text-sm text-slate-900 dark:bg-slate-800 dark:text-slate-100 ${compact ? "max-w-full" : "max-w-[75%]"}`}>
+                        <div className={`ml-auto whitespace-pre-wrap rounded-2xl bg-secondary px-4 py-2.5 text-sm text-foreground ${compact ? "max-w-full" : "max-w-[75%]"}`}>
                           {message.text}
                         </div>
                       ) : (
-                        <div className="min-w-0 flex-1 whitespace-pre-wrap pt-1 text-sm leading-relaxed text-slate-800 dark:text-slate-100">
+                        <div className="min-w-0 flex-1 whitespace-pre-wrap pt-1 text-sm leading-relaxed text-foreground">
                           {isPendingAssistant ? <TypingDots /> : message.text}
                           {isLast && isStreaming && message.text && (
-                            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-slate-400" />
+                            <span className="ml-0.5 inline-block h-4 w-1.5 translate-y-0.5 animate-pulse bg-muted-foreground" />
                           )}
                         </div>
                       )}
@@ -186,10 +187,10 @@ export default function AskChat({ compact = false, fileId, fileName, emptyTitle,
             </div>
           </div>
 
-          <div className={`border-t border-slate-100 dark:border-slate-800 ${compact ? "px-3 py-3" : "px-4 py-4"}`}>
+          <div className={`border-t border-border ${compact ? "px-3 py-3" : "px-4 py-4"}`}>
             <div className={compact ? "" : "mx-auto max-w-3xl"}>
               {errorMessage && (
-                <p className="mb-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+                <p className="mb-3 rounded-md border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit">
                   {errorMessage}
                 </p>
               )}
@@ -216,7 +217,7 @@ export default function AskChat({ compact = false, fileId, fileName, emptyTitle,
 // input box whenever the conversation is scoped to a specific document.
 function FileScopeChip({ name }) {
   return (
-    <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+    <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-muted px-2.5 py-1 text-xs text-muted-foreground">
       <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none"
         stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
@@ -233,7 +234,7 @@ function Composer({ compact, fileName, question, setQuestion, isStreaming, onSub
       {fileName && <FileScopeChip name={fileName} />}
       <form
         onSubmit={onSubmit}
-        className={`flex items-end gap-2 rounded-3xl border border-slate-200 bg-white shadow-sm transition focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:focus-within:ring-indigo-900 ${compact ? "px-3 py-2" : "px-4 py-2.5"}`}
+        className={`flex items-end gap-2 rounded-3xl border border-input bg-card transition focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 ${compact ? "px-3 py-2" : "px-4 py-2.5"}`}
       >
         <textarea
           ref={textareaRef}
@@ -244,13 +245,13 @@ function Composer({ compact, fileName, question, setQuestion, isStreaming, onSub
           placeholder={placeholder ?? (compact ? "Posez votre question…" : "Ex. : quels sont les signes cliniques de la déshydratation ?")}
           disabled={isStreaming}
           autoFocus={!compact}
-          className={`flex-1 resize-none bg-transparent py-1.5 text-sm text-slate-900 outline-none placeholder:text-slate-400 disabled:opacity-60 dark:text-slate-100 ${compact ? "max-h-[120px]" : "max-h-[200px]"}`}
+          className={`flex-1 resize-none bg-transparent py-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60 ${compact ? "max-h-[120px]" : "max-h-[200px]"}`}
         />
         <button
           type="submit"
           disabled={isStreaming || !question.trim()}
           aria-label="Envoyer la question"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:disabled:bg-slate-700"
+          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:bg-secondary disabled:text-muted-foreground"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
             stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">

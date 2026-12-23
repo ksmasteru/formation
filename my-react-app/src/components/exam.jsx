@@ -17,7 +17,7 @@ import { blobUrl, letter, percent, scoreText, toggleLetter } from "@/lib/exams";
 export function QuestionCard({ question, value = "", onChange, disabled, mode = "answer", correct, outcome, cancelled, id, action }) {
     const report = mode === "report";
     return (
-        <article id={id} className={cn("scroll-mt-28 rounded-lg border bg-card p-4", outcomeBorder(outcome), cancelled && "opacity-70")}>
+        <article id={id} className={cn("scroll-mt-32 rounded-lg border bg-card p-4", outcomeBorder(outcome), cancelled && "opacity-70")}>
             <header className="flex items-start justify-between gap-3">
                 <p className="font-data text-xs text-subtle">
                     Question {question.no}
@@ -98,7 +98,7 @@ export function Score({ score, total, className }) {
 export function Pill({ tone = "neutral", children }) {
     const cls = {
         neutral: "bg-foreground/[0.06] text-muted-foreground",
-        primary: "bg-primary/10 text-primary",
+        primary: "bg-primary/10 text-primary-ink",
         ok: "bg-ok/10 text-ok",
         warn: "bg-warn/10 text-warn",
         crit: "bg-crit/10 text-crit",
@@ -114,8 +114,9 @@ export function ReportView({ report, actions }) {
     const rows = onlyMistakes ? report.rows.filter((r) => r.outcome === "WRONG" || r.outcome === "BLANK") : report.rows;
     const p = percent(a.score, a.total);
     return (
-        <div className="space-y-5">
-            <section className="rounded-lg border bg-card p-5">
+        // on a computer the score and its actions stay beside the questions (DESIGN D-76)
+        <div className="space-y-5 xl:grid xl:grid-cols-[minmax(0,56rem)_22rem] xl:items-start xl:gap-8 xl:space-y-0">
+            <section className="rounded-lg border bg-card p-5 xl:sticky xl:top-20 xl:order-2">
                 <p className="text-sm text-muted-foreground">{report.studentName ?? "Votre note"}</p>
                 <p className="mt-1 font-data text-4xl font-semibold tracking-tight text-foreground">
                     {a.total ? `${a.score}/${a.total}` : "—"}
@@ -130,8 +131,9 @@ export function ReportView({ report, actions }) {
                 </ul>
                 {actions && <div className="mt-4 flex flex-wrap gap-2">{actions}</div>}
             </section>
+            <div className="min-w-0 space-y-5">
             <div className="flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-foreground">{onlyMistakes ? "Erreurs" : "Toutes les questions"}</h2>
+                <h2 className="text-sm font-semibold text-foreground">{onlyMistakes ? "Erreurs" : "Toutes les questions"} <span className="font-normal text-muted-foreground">{rows.length}</span></h2>
                 <div className="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Filtre">
                     {[[false, "Tout"], [true, "Mes erreurs"]].map(([v, label]) => (
                         <button key={label} type="button" aria-pressed={onlyMistakes === v} onClick={() => setOnlyMistakes(v)}
@@ -147,6 +149,7 @@ export function ReportView({ report, actions }) {
                 <QuestionCard key={r.no} mode="report" question={r} value={r.given ?? ""} correct={r.correct ?? ""}
                     outcome={r.outcome} cancelled={r.outcome === "CANCELLED"} />
             ))}
+            </div>
         </div>
     );
 }

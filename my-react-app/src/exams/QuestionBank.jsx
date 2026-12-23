@@ -11,10 +11,10 @@
 //   platform  ← GET /api/v1/bank/platform/{branch}   ?q=&page=&size= → { total, page, size, questions: [{ id, stem, options, correct, yours, source }] }
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Check, ChevronDown, Database, Globe, LoaderCircle, Search, Shuffle, Tags } from "lucide-react";
+import { Check, ChevronDown, Database, Globe, LoaderCircle, Search, Shuffle, Tags } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
+import { BackLink, EmptyState, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { StatTile } from "../components/exam";
 import { BRANCHES, BRANCH_LABEL, useThemes } from "../lib/themes";
@@ -35,14 +35,13 @@ export default function QuestionBank() {
     useEffect(() => { load(); }, [load]);
 
     return (
-        <Layout active="tests" wide>
-            <Link to="/tests" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Importer des tests</Link>
-            <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-                <PageHeader title="Banque de questions" subtitle="Toutes les questions de vos tests, une fois chacune, classées par branche et par thème." />
+        <Layout active="tests">
+            <BackLink to="/tests">Importer des tests</BackLink>
+            <PageHeader page="tests" title="Banque de questions" subtitle="Toutes les questions de vos tests, une fois chacune, par branche et par thème.">
                 <Button asChild><Link to="/tests/generer"><Shuffle aria-hidden="true" />Générer un test</Link></Button>
-            </div>
+            </PageHeader>
             {bank && (
-                <div className="mt-5 inline-flex rounded-md border p-0.5 text-sm" role="tablist" aria-label="Banques de questions">
+                <div className="mt-5 inline-flex max-w-full flex-wrap rounded-md border p-0.5 text-sm" role="tablist" aria-label="Banques de questions">
                     {[["own", `Vos questions · ${bank.total}`], ["platform", `Banque de la plateforme · ${(bank.platform ?? []).reduce((n, p) => n + p.questions, 0)}`]].map(([t, label]) => (
                         <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
                             className={`rounded px-3 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring ${tab === t ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>
@@ -67,7 +66,7 @@ export default function QuestionBank() {
                     <EmptyState icon={<Database className="size-5" />} title="La banque est vide"
                         hint="Importez un test en choisissant sa branche : ses questions rejoignent la banque, chacune dans son thème." />
                 )}
-                {bank && BRANCHES.map((b) => {
+                {bank && <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">{BRANCHES.map((b) => {
                     const themes = bank.themes.filter((t) => t.branch === b);
                     if (themes.length === 0) return null;
                     return (
@@ -78,9 +77,11 @@ export default function QuestionBank() {
                                     <li key={t.themeId}>
                                         <button type="button" aria-expanded={open === t.themeId} onClick={() => setOpen(open === t.themeId ? null : t.themeId)}
                                             className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-accent focus-visible:bg-accent">
-                                            <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{t.name}</span>
-                                            <span className="text-xs text-muted-foreground">
-                                                <span className="font-data text-sm text-foreground">{t.questions}</span> {plural(t.questions, "question")} · {t.answered} avec réponse
+                                            <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+                                                <span className="[overflow-wrap:anywhere] min-w-0 text-sm font-medium text-foreground sm:flex-1">{t.name}</span>
+                                                <span className="text-xs text-muted-foreground">
+                                                    <span className="font-data text-sm text-foreground">{t.questions}</span> {plural(t.questions, "question")} · {t.answered} avec réponse
+                                                </span>
                                             </span>
                                             <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open === t.themeId && "rotate-180")} aria-hidden="true" />
                                         </button>
@@ -90,7 +91,7 @@ export default function QuestionBank() {
                             </ul>
                         </section>
                     );
-                })}
+                })}</div>}
             </div>
         </Layout>
     );
@@ -261,9 +262,11 @@ function PlatformBank({ branches }) {
                             <button type="button" aria-expanded={open === b} disabled={p.questions === 0} onClick={() => setOpen(open === b ? null : b)}
                                 className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-accent focus-visible:bg-accent disabled:opacity-50">
                                 <Globe className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{BRANCH_LABEL[b]}</span>
-                                <span className="text-xs text-muted-foreground">
-                                    <span className="font-data text-sm text-foreground">{p.questions}</span> {plural(p.questions, "question")} · {p.answered} avec réponse
+                                <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+                                    <span className="[overflow-wrap:anywhere] min-w-0 text-sm font-medium text-foreground sm:flex-1">{BRANCH_LABEL[b]}</span>
+                                    <span className="text-xs text-muted-foreground">
+                                        <span className="font-data text-sm text-foreground">{p.questions}</span> {plural(p.questions, "question")} · {p.answered} avec réponse
+                                    </span>
                                 </span>
                                 <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open === b && "rotate-180")} aria-hidden="true" />
                             </button>

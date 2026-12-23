@@ -43,12 +43,9 @@ export default function PracticePage() {
     const exams = progress?.rows.filter((r) => r.submission?.status === "GRADED") ?? [];
     return (
         <Layout active="practice">
-            <PageHeader title="Entraînement" subtitle="Repassez les tests déjà corrigés autant de fois que vous voulez. Seul vous voyez ces notes." />
-            {exams.length > 0 && (
-                <Button className="mt-4 w-full sm:w-auto" onClick={() => start(null)} disabled={busy != null}>
-                    <Shuffle aria-hidden="true" />Au hasard
-                </Button>
-            )}
+            <PageHeader page="practice" title="Entraînement" subtitle="Vos tests corrigés, à repasser autant de fois que vous voulez ; vous seul voyez ces notes.">
+                {exams.length > 0 && <Button onClick={() => start(null)} disabled={busy != null}><Shuffle aria-hidden="true" />Au hasard</Button>}
+            </PageHeader>
             <div className="mt-5 space-y-3">
                 {error && <ErrorBanner message={error} onRetry={load} />}
                 {!progress && !error && <ListSkeleton />}
@@ -56,7 +53,7 @@ export default function PracticePage() {
                     <EmptyState icon={<Dumbbell className="size-5" />} title="Rien à repasser pour l'instant"
                         hint="Un test apparaît ici une fois que vous l'avez passé et fait corriger dans l'onglet Examens." />
                 )}
-                {exams.map((r) => (
+                {exams.length > 0 && <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-start">{exams.map((r) => (
                     <article key={r.examId} className="rounded-lg border bg-card p-4">
                         <div className="min-w-0">
                             <Link to={`/examens/${r.examId}/rapport`} className="font-medium text-foreground hover:underline">{r.title}</Link>
@@ -108,7 +105,7 @@ export default function PracticePage() {
                             </div>
                         )}
                     </article>
-                ))}
+                ))}</div>}
             </div>
         </Layout>
     );

@@ -37,22 +37,22 @@ export default function LinkLogin() {
   }, [token, loginWithLink, navigate]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4 dark:bg-slate-900">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm dark:border-slate-700 dark:bg-slate-800">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4 font-ui text-foreground">
+      <div className="w-full max-w-sm rounded-md border border-border bg-card p-8 text-center">
         <AppLogo className="mx-auto size-9" />
         {failed ? (
           <>
-            <p className="mt-6 text-sm font-semibold text-slate-900 dark:text-slate-100">Ce lien ne fonctionne plus</p>
-            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
+            <p className="mt-6 text-sm font-semibold text-foreground">Ce lien ne fonctionne plus</p>
+            <p className="mt-2 text-sm text-muted-foreground">
               Il a expiré, a déjà servi ou a été annulé. Demandez un nouveau lien à votre formateur.
             </p>
-            <Link to="/login" className="mt-6 inline-block text-sm font-medium text-[#1A75BC] hover:underline dark:text-[#5BC6E8]">
+            <Link to="/login" className="mt-6 inline-block text-sm font-medium text-primary hover:underline">
               Se connecter avec un mot de passe
             </Link>
           </>
         ) : (
-          <div className="mt-6 flex flex-col items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
-            <Loader2 className="h-5 w-5 animate-spin text-[#1A75BC]" />
+          <div className="mt-6 flex flex-col items-center gap-3 text-sm text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin text-primary" />
             Connexion…
           </div>
         )}

@@ -11,15 +11,18 @@
 //   cancel  → DELETE /api/v1/members/{id}/login-link
 import Layout from "./Layout";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Copy, KeyRound, Link2, Mail, Pencil, UserMinus } from "lucide-react";
+import { useNavigate, useParams } from "react-router-dom";
+import { Copy, KeyRound, Link2, Mail, Pencil, UserMinus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "./apiClient";
 import { formatDay, localIso, serverMessage } from "@/lib/format";
-import { MicroLabel, PanelError, PanelSkeleton } from "@/components/panel";
+import { BackLink } from "@/components/page";
+import { PanelError, PanelSkeleton } from "@/components/panel";
+import { Pill } from "@/components/exam";
 import { Avatar, MIN_PASSWORD } from "./Members";
 import { ROLE_LABEL } from "./roleTabs";
+import { done } from "./done";
 
 const dayOf = (instant) => (instant ? formatDay(localIso(new Date(instant))) : "—");
 const fieldClass = "h-9 w-full rounded-sm border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
@@ -29,11 +32,13 @@ function ProfileHeader({ member }) {
         <section className="console-rise flex flex-wrap items-start gap-4 rounded-md border border-border bg-card p-5">
             <Avatar name={member.name} size="lg" />
             <div className="min-w-0 flex-1">
-                <MicroLabel>{ROLE_LABEL[member.role] ?? member.role}</MicroLabel>
-                <h1 className="mt-1 truncate text-xl font-semibold tracking-tight text-foreground">{member.name}</h1>
+                <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight text-foreground">
+                    <span className="min-w-0 break-words">{member.name}</span>
+                    <Pill>{ROLE_LABEL[member.role] ?? member.role}</Pill>
+                </h1>
                 <p className="mt-1.5 text-sm text-muted-foreground">
-                    <a href={`mailto:${member.email}`} className="inline-flex items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                        <Mail className="size-3.5" aria-hidden="true" /> {member.email}
+                    <a href={`mailto:${member.email}`} className="inline-flex max-w-full items-center gap-1.5 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                        <Mail className="size-3.5 shrink-0" aria-hidden="true" /> <span className="min-w-0 [overflow-wrap:anywhere]">{member.email}</span>
                     </a>
                 </p>
             </div>
@@ -89,9 +94,8 @@ function Account({ member, onChanged }) {
         : `Mot de passe défini par le formateur le ${dayOf(member.passwordSetAt)} : il peut être changé depuis « Mon compte ».`;
 
     return (
-        <section className="mt-6 rounded-md border border-border bg-card px-4 py-4" aria-labelledby="account-title">
-            <MicroLabel>Compte</MicroLabel>
-            <h2 id="account-title" className="mt-1 text-sm font-semibold text-foreground">Identité et accès</h2>
+        <section className="rounded-md border border-border bg-card px-4 py-4" aria-labelledby="account-title">
+            <h2 id="account-title" className="text-sm font-semibold text-foreground">Identité et accès</h2>
             {passwordLine && <p className="mt-1 text-xs text-muted-foreground">{passwordLine}</p>}
             {done && <p role="status" className="mt-2 text-sm text-ok">{done}</p>}
 
@@ -103,7 +107,7 @@ function Account({ member, onChanged }) {
             )}
 
             {editing === "identity" && (
-                <form onSubmit={saveIdentity} noValidate className="mt-3 grid max-w-xl gap-3 sm:grid-cols-2">
+                <form onSubmit={saveIdentity} noValidate className="mt-3 grid grid-cols-1 max-w-xl gap-3 sm:grid-cols-2">
                     <label className="text-sm font-medium text-foreground">Prénom
                         <input className={cn(fieldClass, "mt-1.5")} value={form.firstName} onChange={set("firstName")} autoComplete="off" />
                     </label>
@@ -186,9 +190,8 @@ function LoginLinkSection({ member }) {
     const whatsapp = created && `https://wa.me/?text=${encodeURIComponent(`Votre accès à la formation : ${created.url}`)}`;
 
     return (
-        <section className="mt-6 rounded-md border border-border bg-card px-4 py-4" aria-labelledby="link-title">
-            <MicroLabel>Connexion sans mot de passe</MicroLabel>
-            <h2 id="link-title" className="mt-1 text-sm font-semibold text-foreground">Lien de connexion</h2>
+        <section className="rounded-md border border-border bg-card px-4 py-4" aria-labelledby="link-title">
+            <h2 id="link-title" className="text-sm font-semibold text-foreground">Lien de connexion, sans mot de passe</h2>
             <p className="mt-1 text-xs text-muted-foreground">
                 Valable 72 h et une seule fois : à l'ouverture, l'étudiant choisit son mot de passe. Un nouveau lien annule le précédent.
             </p>
@@ -231,7 +234,7 @@ function RemoveMember({ member, onRemoved }) {
         }
     };
     return (
-        <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-md border border-dashed border-border px-4 py-3">
+        <section className="flex flex-wrap items-center justify-between gap-3 self-start rounded-md border border-dashed border-border px-4 py-3">
             <div>
                 <p className="text-sm font-medium text-foreground">Supprimer le compte</p>
                 <p className="text-xs text-muted-foreground">Ce membre ne pourra plus se connecter. Définitif.</p>
@@ -252,12 +255,6 @@ function RemoveMember({ member, onRemoved }) {
         </section>
     );
 }
-
-const BackLink = ({ to, children }) => (
-    <Link to={to} className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-        <ArrowLeft className="size-4" aria-hidden="true" /> {children}
-    </Link>
-);
 
 const MemberProfile = () => {
     const { id } = useParams();
@@ -287,9 +284,9 @@ const MemberProfile = () => {
     };
 
     return (
-    <Layout active="members" wide>
+    <Layout active="members">
         <BackLink to="/members">Membres</BackLink>
-        <div className="mt-4">
+        <div className="max-w-6xl">
             {!member && !loadError && (
                 <div className="rounded-md border border-border bg-card"><PanelSkeleton rows={5} /></div>
             )}
@@ -301,10 +298,12 @@ const MemberProfile = () => {
             {member && (
                 <>
                     <ProfileHeader member={member} />
-                    <Account key={member.name} member={member} onChanged={() => setAttempt((n) => n + 1)} />
-                    {member.role === "STUDENT" && <LoginLinkSection member={member} />}
-                    <RemoveMember member={member}
-                        onRemoved={() => navigate("/members", { state: { notice: `Le compte de ${member.name} est supprimé.` } })} />
+                    <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2 xl:items-start">
+                        <Account key={member.name} member={member} onChanged={() => setAttempt((n) => n + 1)} />
+                        {member.role === "STUDENT" && <LoginLinkSection member={member} />}
+                        <RemoveMember member={member}
+                            onRemoved={() => { done(`Le compte de ${member.name} est supprimé.`); navigate("/members"); }} />
+                    </div>
                 </>
             )}
         </div>

@@ -193,7 +193,7 @@ export function PhotoPages({ id, count }) {
                     </SheetContent>
                 </Sheet>
             </div>
-            <div className="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-lg border bg-foreground/[0.03] p-2 lg:block">{list}</div>
+            <div className="sticky top-20 hidden max-h-[calc(100vh-6rem)] overflow-y-auto rounded-lg border bg-foreground/[0.03] p-2 lg:block">{list}</div>
         </>
     );
 }

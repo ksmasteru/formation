@@ -27,7 +27,7 @@ export function ResultsChoice({ value, onChange, disabled }) {
                 "Conseillé pour un concours blanc : les copies envoyées d'ici là sont corrigées à ce moment-là, et chaque étudiant est prévenu.",
                 <input type="datetime-local" required min={min} value={value.at} disabled={disabled}
                     onChange={(e) => onChange({ ...value, at: e.target.value })} aria-label="Date et heure des résultats"
-                    className="mt-2 h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />)}
+                    className="relative z-[1] mt-2 h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />)}
             {option("now", "Dès maintenant",
                 "Chaque copie est corrigée dès son envoi : l'étudiant voit aussitôt sa note et les bonnes réponses.")}
         </fieldset>

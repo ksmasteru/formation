@@ -3,10 +3,12 @@
 // went wrong, question by question.
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, ChevronRight, Download, Pencil } from "lucide-react";
+import { ChevronRight, Download, Pencil } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { ErrorBanner, ListSkeleton } from "../components/page";
+import { BackLink, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
+import DeskTable, { TwoLines } from "../components/DeskTable";
+import { DESK, useMinWidth } from "../useMinWidth";
 import { Button } from "@/components/ui/button";
 import { Pill, RateBars, Score, StatTile } from "../components/exam";
 import { dateTime, download, rate } from "../lib/exams";
@@ -16,8 +18,16 @@ import { plural, serverMessage } from "../lib/format";
 const STATUS = { GRADED: ["ok", "Corrigé"], SUBMITTED: ["primary", "Envoyé"], IN_PROGRESS: ["warn", "En cours"], NOT_STARTED: ["neutral", "Non commencé"] };
 const SENT = ["SUBMITTED", "GRADED"];
 
+const COLUMNS = [
+    { key: "name", label: "Étudiant", width: "minmax(0,2fr)", cell: (r) => <TwoLines strong main={r.name} sub={r.email} /> },
+    { key: "sent", label: "Envoyé le", width: "minmax(0,1fr)", cell: (r) => (r.submittedAt ? dateTime(r.submittedAt) : "—") },
+    { key: "status", label: "État", width: "8rem", cell: (r) => <Pill tone={STATUS[r.status][0]}>{STATUS[r.status][1]}</Pill> },
+    { key: "score", label: "Note", width: "9rem", end: true, cell: (r) => (r.status === "GRADED" ? <Score score={r.score} total={r.total} /> : "—") },
+];
+
 export default function ExamResults() {
     const { id } = useParams();
+    const desk = useMinWidth(DESK);
     const [results, setResults] = useState(null);
     const [analytics, setAnalytics] = useState(null);
     const [error, setError] = useState(null);
@@ -33,24 +43,19 @@ export default function ExamResults() {
     const inProgress = notSent.filter((r) => r.status === "IN_PROGRESS").length;
 
     return (
-        <Layout active="results" wide>
-            <Link to="/resultats" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Tests</Link>
+        <Layout active="results">
+            <BackLink to="/resultats">Tests</BackLink>
             {error && <div className="mt-4"><ErrorBanner message={error} onRetry={load} /></div>}
             {!results && !error && <div className="mt-4"><ListSkeleton /></div>}
             {results && analytics && (
                 <>
-                    <header className="mt-3 flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                            <h1 className="text-xl font-semibold tracking-tight text-foreground">{results.title}</h1>
-                            {!results.keyPublished && <p className="mt-1 text-sm text-muted-foreground">Les résultats ne sont pas encore publiés : les copies envoyées seront corrigées à ce moment-là (date à choisir sur la page du test).</p>}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <Button asChild variant="outline" size="sm"><Link to={`/tests/${id}`}><Pencil aria-hidden="true" />Questions et corrigé</Link></Button>
-                            <Button variant="outline" size="sm" onClick={() => download(`/api/v1/exams/${id}/results.csv`, "resultats.csv")}>
-                                <Download aria-hidden="true" />Exporter (Excel)
-                            </Button>
-                        </div>
-                    </header>
+                    <PageHeader page="results" title={results.title}
+                        subtitle={results.keyPublished ? "Les copies de vos étudiants et les questions les plus ratées." : "Les copies seront corrigées à la publication des résultats (date à choisir sur la page du test)."}>
+                        <Button asChild variant="outline" size="sm"><Link to={`/tests/${id}`}><Pencil aria-hidden="true" />Questions et corrigé</Link></Button>
+                        <Button variant="outline" size="sm" onClick={() => download(`/api/v1/exams/${id}/results.csv`, "resultats.csv")}>
+                            <Download aria-hidden="true" />Exporter (Excel)
+                        </Button>
+                    </PageHeader>
                     <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <StatTile label="Copies envoyées" value={`${sent.length}/${results.students}`} hint={`${plural(results.students, "étudiant")} dans la formation`} />
                         <StatTile label="Corrigées" value={results.graded} hint={results.submitted ? `${results.submitted} en attente du corrigé` : null} />
@@ -62,7 +67,9 @@ export default function ExamResults() {
                     {/* the students who sent their copy: each one opens it */}
                     <section className="mt-8">
                         <h2 className="text-sm font-semibold text-foreground">Copies envoyées · {sent.length}</h2>
-                        <ul className="mt-2 divide-y rounded-lg border bg-card">
+                        {desk && <DeskTable className="mt-2" label="Copies envoyées" columns={COLUMNS} rows={sent} keyOf={(r) => r.studentId}
+                            to={(r) => `/resultats/${id}/${r.studentId}`} empty="Aucune copie envoyée pour l'instant." />}
+                        {!desk && <ul className="mt-2 divide-y rounded-lg border bg-card">
                             {sent.map((r) => (
                                 <li key={r.studentId}>
                                     <Link to={`/resultats/${id}/${r.studentId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-accent">
@@ -72,7 +79,7 @@ export default function ExamResults() {
                                 </li>
                             ))}
                             {sent.length === 0 && <li className="px-4 py-6 text-center text-sm text-muted-foreground">Aucune copie envoyée pour l'instant.</li>}
-                        </ul>
+                        </ul>}
                     </section>
 
                     {/* the others: their answers stay theirs until they send them (D-57) */}
@@ -106,12 +113,15 @@ function StudentRow({ r }) {
     const [tone, label] = STATUS[r.status];
     return (
         <>
-            <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{r.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{r.email}{r.submittedAt && ` · envoyé le ${dateTime(r.submittedAt)}`}</p>
+            {/* on a phone the status goes under the name, which would be cut beside it */}
+            <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                <div className="min-w-0 max-w-full sm:flex-1">
+                    <p className="[overflow-wrap:anywhere] text-sm font-medium text-foreground">{r.name}</p>
+                    <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.email}{r.submittedAt && ` · envoyé le ${dateTime(r.submittedAt)}`}</p>
+                </div>
+                <Pill tone={tone}>{label}</Pill>
             </div>
-            <Pill tone={tone}>{label}</Pill>
-            <span className="w-24 text-right">{r.status === "GRADED" && <Score score={r.score} total={r.total} />}</span>
+            <span className="shrink-0 text-right sm:w-24">{r.status === "GRADED" && <Score score={r.score} total={r.total} />}</span>
         </>
     );
 }
@@ -128,7 +138,7 @@ export function QuestionAnalytics({ analytics }) {
                 <section className="mt-8">
                     <h2 className="text-sm font-semibold text-foreground">Par thème</h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">Part des réponses fausses ou vides, sur les copies corrigées.</p>
-                    <div className="mt-3 rounded-lg border bg-card p-4">
+                    <div className="mt-3 max-w-4xl rounded-lg border bg-card p-4">
                         <RateBars rows={analytics.topics.map((t) => ({ key: t.topic, label: t.topic, value: t.wrongRate,
                             sub: `${t.questions} ${plural(t.questions, "question")} · ${t.answers} ${plural(t.answers, "réponse")}`,
                             detail: `${t.wrong} ${plural(t.wrong, "réponse fausse ou vide", "réponses fausses ou vides")} sur ${t.answers}` }))}
@@ -139,7 +149,7 @@ export function QuestionAnalytics({ analytics }) {
             <section className="mt-8">
                 <h2 className="text-sm font-semibold text-foreground">Question par question</h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">Sur {analytics.graded} {plural(analytics.graded, "copie corrigée", "copies corrigées")}, les plus ratées d'abord. La pratique n'est jamais comptée.</p>
-                <ol className="mt-3 space-y-3">
+                <ol className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-2">
                     {rated.map((q) => (
                         <li key={q.no} className="rounded-lg border bg-card p-4">
                             <div className="flex items-start justify-between gap-3">

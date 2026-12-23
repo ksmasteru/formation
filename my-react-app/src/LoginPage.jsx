@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { Button } from "@/components/ui/button";
 import { useAuth } from "./AuthContext";
 import { ThemeToggle } from "./Layout";
 import AppLogo, { APP_NAME } from "./AppLogo";
@@ -27,86 +28,41 @@ export default function LoginPage() {
     } catch (err) {
       const status = err.response?.status;
       if (status === 401 || status === 403) {
-        setError("Incorrect email or password.");
+        setError("E-mail ou mot de passe incorrect.");
       } else {
-        setError("Something went wrong. Try again in a moment.");
+        setError(err.response ? "La connexion n'a pas abouti. Réessayez dans un instant." : "Le serveur ne répond pas. Vérifiez votre connexion et réessayez.");
       }
     } finally {
       setIsSubmitting(false);
     }
   }
 
+  const field = "mt-1.5 h-[52px] w-full rounded-md border border-input bg-background px-3.5 text-[17px] text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 font-ui text-foreground">
-            <div className="fixed right-4 top-4">
-        <ThemeToggle />
+    // on a phone the form is in the lower half, in the thumb's reach; in the middle on a computer
+    <div lang="fr" className="flex min-h-dvh flex-col items-center justify-end bg-background px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-16 font-ui text-foreground sm:justify-center sm:pb-16">
+      <div className="fixed right-3 top-3">
+        <ThemeToggle className="flex size-11 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" />
       </div>
-      <div className="w-full max-w-sm">
-        <div className="mb-8 text-center">
-          <AppLogo className="mx-auto mb-4 size-12" />
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{APP_NAME}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Sign in to your workspace</p>
-        </div>
-
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-md border border-border bg-card p-6"
-        >
-          <div className="mb-4">
-            <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-subtle focus:border-ring focus:ring-2 focus:ring-ring/25"
-              placeholder="you@company.com"
-            />
-          </div>
-
-          <div className="mb-5">
-            <label htmlFor="password" className="mb-1 block text-sm font-medium text-foreground">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-subtle focus:border-ring focus:ring-2 focus:ring-ring/25"
-              placeholder="••••••••"
-            />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="mb-4 rounded-md border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit"
-            >
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isSubmitting ? "Signing in…" : "Sign in"}
-          </button>
-        </form>
-
-        {/* accounts are created by the formation's trainer (Membres page) */}
-        <p className="mt-6 text-center text-sm text-muted-foreground">
-          Pas encore de compte ? Votre formateur le crée pour vous.
-        </p>
+      <div className="flex flex-1 flex-col items-center justify-center text-center sm:mb-8 sm:flex-none">
+        <AppLogo className="size-16" />
+        <h1 className="mt-4 text-2xl font-semibold tracking-tight">{APP_NAME}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Vos cours, vos tests et votre progression.</p>
       </div>
+
+      <form onSubmit={handleSubmit} className="w-full max-w-sm space-y-4 rounded-md border border-border bg-card p-5 sm:p-6">
+        <label htmlFor="email" className="block text-sm font-medium">E-mail
+          <input id="email" type="email" required autoComplete="email" enterKeyHint="next" value={email} onChange={(e) => setEmail(e.target.value)} className={field} />
+        </label>
+        <label htmlFor="password" className="block text-sm font-medium">Mot de passe
+          <input id="password" type="password" required autoComplete="current-password" enterKeyHint="go" value={password} onChange={(e) => setPassword(e.target.value)} className={field} />
+        </label>
+        {error && <p role="alert" className="rounded-md border border-crit/30 bg-crit/10 px-3 py-2 text-sm text-crit">{error}</p>}
+        <Button type="submit" disabled={isSubmitting} className="h-[52px] w-full text-base">{isSubmitting ? "Connexion…" : "Se connecter"}</Button>
+      </form>
+
+      {/* accounts are created for people: students by the platform's administrator, assistants by the trainer */}
+      <p className="mt-5 text-center text-sm text-muted-foreground">Pas encore de compte ? Demandez-le à votre formateur.</p>
     </div>
   );
 }

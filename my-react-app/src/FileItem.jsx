@@ -1,198 +1,97 @@
-import { useEffect, useRef, useState } from 'react';
+// A document of the list: its name opens it (a PDF or a text, in the app), the button downloads it.
+import { useEffect, useState } from "react";
+import { Download, FileText, LoaderCircle, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { apiClient } from "./apiClient";
+import { download } from "./lib/exams";
 
-export default function FileItem({ file }) {
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [showActions, setShowActions] = useState(false);
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-  const [previewType, setPreviewType] = useState("unsupported");
-  const [previewSrc, setPreviewSrc] = useState("");
-  const [previewText, setPreviewText] = useState("");
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
-  const menuRef = useRef(null);
-  const toggleRef = useRef(null);
+export default function FileItem({ file, size, date }) {
+  const [downloading, setDownloading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const path = `/api/v1/files/id/${encodeURIComponent(file.id)}`;
 
-  useEffect(() => {
-    if (!showActions) return;
-
-    const handleClickOutside = (event) => {
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(event.target) &&
-        toggleRef.current &&
-        !toggleRef.current.contains(event.target)
-      ) {
-        setShowActions(false);
-      }
-    };
-
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [showActions]);
-
-  const handleDownload = async (e) => {
-    e.stopPropagation();
-    if (isDownloading) return;
-    setIsDownloading(true);
-
+  const save = async () => {
+    setDownloading(true);
     try {
-      const response = await apiClient.get(
-        `/api/v1/files/id/${encodeURIComponent(file.id)}`,
-        { responseType: 'blob' }
-      );
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', file.name);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-      setShowActions(false);
-    } catch (error) {
-      console.error('File download failed:', error);
+      await download(path, file.name);
+    } catch {
+      toast.error("Le document n'a pas pu être téléchargé.", { description: "Vérifiez votre connexion et réessayez." });
     } finally {
-      setIsDownloading(false);
+      setDownloading(false);
     }
   };
 
-
-const handlePreview = async (e) => {
-  e.stopPropagation();
-  setShowActions(false);
-  setIsPreviewOpen(true);
-  setIsPreviewLoading(true);
-  setPreviewText("");
-  setPreviewSrc("");
-  setPreviewType("unsupported");
-
-  try {
-    const response = await apiClient.get(
-      `/api/v1/files/id/${encodeURIComponent(file.id)}?inline=true`,
-      { responseType: "blob" }
-    );
-
-    const contentType = response.headers["content-type"] || "application/octet-stream";
-    const blob = new Blob([response.data], { type: contentType });
-
-    if (contentType.includes("pdf")) {
-      setPreviewType("pdf");
-      setPreviewSrc(URL.createObjectURL(blob));
-    } else if (
-      contentType.startsWith("text/") ||
-      contentType.includes("md")
-    ) {
-      const text = await blob.text();
-      setPreviewType("text");
-      setPreviewText(text);
-    } else {
-      setPreviewType("unsupported");
-    }
-  } catch (error) {
-    console.error("Preview failed:", error);
-    setPreviewType("unsupported");
-    setPreviewText("L'aperçu de ce fichier n'a pas pu être chargé.");
-  } finally {
-    setIsPreviewLoading(false);
-  }
-};
+  const saveButton = (
+    <Button variant="outline" size="sm" onClick={save} disabled={downloading} aria-label={`Télécharger ${file.name}`}>
+      {downloading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}<span className="max-sm:hidden">Télécharger</span>
+    </Button>
+  );
 
   return (
-    <div className="relative inline-block">
-      <button
-        ref={toggleRef}
-        type="button"
-        className={`text-sm font-medium text-slate-900 select-none dark:text-slate-100 ${
-          isDownloading ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:underline'
-        }`}
-        onClick={() => setShowActions((s) => !s)}
-      >
-        {file.name}
-      </button>
-
-      {showActions && (
-        <div
-          ref={menuRef}
-          className="absolute z-10 mt-2 w-36 rounded-2xl border border-slate-200 bg-white shadow-sm right-0 dark:border-slate-700 dark:bg-slate-800"
-        >
-          <div className="py-1">
-            <button
-              type="button"
-              onClick={handlePreview}
-              className="w-full text-left px-3 py-2 text-sm text-slate-900 hover:bg-slate-50 dark:text-slate-100 dark:hover:bg-slate-700"
-            >
-              Aperçu
-            </button>
-            <button
-              type="button"
-              onClick={handleDownload}
-              disabled={isDownloading}
-              className={`w-full text-left px-3 py-2 text-sm text-slate-900 dark:text-slate-100 ${
-                isDownloading ? 'opacity-50 cursor-not-allowed' : 'hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
-            >
-              {isDownloading ? 'Téléchargement…' : 'Télécharger'}
-            </button>
-          </div>
-        </div>
-      )}
-    
-{isPreviewOpen && (
-  <div
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-    onClick={() => setIsPreviewOpen(false)}
-  >
-    <div
-      className="relative h-[90vh] w-[90vw] max-w-6xl rounded-2xl bg-white p-2 shadow-xl dark:bg-slate-800"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <button
-        type="button"
-        onClick={() => setIsPreviewOpen(false)}
-        className="absolute right-2 top-2 z-10 rounded-full bg-slate-800 px-2 py-1 text-sm text-white dark:bg-slate-700"
-      >
-        ✕
-      </button>
-
-      <div className="h-full overflow-auto rounded-xl bg-slate-50 p-2 dark:bg-slate-900">
-        {isPreviewLoading && (
-          <div className="flex h-full items-center justify-center text-sm text-slate-600 dark:text-slate-400">
-            Chargement de l'aperçu…
-          </div>
-        )}
-
-        {!isPreviewLoading && previewType === "image" && (
-          <img src={previewSrc} alt={file.name} className="mx-auto h-full w-full object-contain" />
-        )}
-
-        {!isPreviewLoading && previewType === "pdf" && (
-          <iframe src={previewSrc} title={file.name} className="h-full w-full rounded" />
-        )}
-
-        {!isPreviewLoading && previewType === "text" && (
-          <pre className="whitespace-pre-wrap break-words text-sm text-slate-800 dark:text-slate-200">
-            {previewText}
-          </pre>
-        )}
-
-        {!isPreviewLoading && previewType === "unsupported" && (
-          <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Ce type de fichier ne peut pas être affiché ici.
-            </p>
-            <button
-              type="button"
-              onClick={handleDownload}
-              className="rounded-2xl bg-slate-800 px-3 py-2 text-sm text-white dark:bg-slate-700"
-            >
-              Télécharger le fichier
-            </button>
-          </div>
-        )}
+    <li className="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
+      <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <button type="button" onClick={() => setOpen(true)}
+          className="block max-w-full text-left text-sm font-medium text-foreground outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring">
+          <span className="block [overflow-wrap:anywhere]">{file.name}</span>
+        </button>
+        <p className="mt-0.5 text-xs text-muted-foreground lg:hidden">{size} · {date}</p>
       </div>
-    </div>
-  </div>
-    )}
-    </div>
+      <span className="hidden w-20 text-right font-data text-xs text-muted-foreground lg:block">{size}</span>
+      <span className="hidden w-28 text-sm text-muted-foreground lg:block">{date}</span>
+      <span className="relative z-[1]">{saveButton}</span>
+
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="bottom" showCloseButton={false} aria-describedby={undefined} className="h-[94dvh] gap-0 rounded-t-lg p-0 font-ui">
+          <div className="flex items-center gap-2 border-b border-border px-4 py-2">
+            <SheetTitle className="min-w-0 flex-1 truncate text-sm">{file.name}</SheetTitle>
+            {saveButton}
+            <SheetClose aria-label="Fermer" className="flex size-10 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
+              <X className="size-5" aria-hidden="true" />
+            </SheetClose>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto bg-background p-2"><Preview path={path} name={file.name} /></div>
+        </SheetContent>
+      </Sheet>
+    </li>
+  );
+}
+
+// the document itself: a PDF in the browser's viewer, a text as it is; anything else can only be downloaded
+function Preview({ path, name }) {
+  const [shown, setShown] = useState({ kind: "loading" });
+
+  useEffect(() => {
+    let cancelled = false;
+    let url = null;
+    apiClient.get(`${path}?inline=true`, { responseType: "blob" })
+      .then(async ({ data, headers }) => {
+        const type = headers["content-type"] || "application/octet-stream";
+        if (type.includes("pdf")) {
+          url = URL.createObjectURL(new Blob([data], { type }));
+          if (cancelled) URL.revokeObjectURL(url);
+          else setShown({ kind: "pdf", url });
+        } else if (type.startsWith("text/") || type.includes("md")) {
+          const text = await data.text();
+          if (!cancelled) setShown({ kind: "text", text });
+        } else if (!cancelled) setShown({ kind: "other" });
+      })
+      .catch(() => { if (!cancelled) setShown({ kind: "error" }); });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [path]);
+
+  if (shown.kind === "pdf") return <iframe src={shown.url} title={name} className="h-full w-full rounded-sm" />;
+  if (shown.kind === "text") return <pre className="mx-auto max-w-4xl whitespace-pre-wrap break-words p-3 font-ui text-sm text-foreground">{shown.text}</pre>;
+  return (
+    <p className="flex h-full items-center justify-center gap-2 px-6 text-center text-sm text-muted-foreground">
+      {shown.kind === "loading" ? <><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />Chargement de l'aperçu…</>
+        : shown.kind === "error" ? "L'aperçu de ce fichier n'a pas pu être chargé : téléchargez-le."
+        : "Ce type de fichier ne peut pas être affiché ici : téléchargez-le."}
+    </p>
   );
 }

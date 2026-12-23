@@ -9,15 +9,17 @@
 // A card opens the member's page (MemberProfile.jsx): name correction, password, removal.
 import Layout from "./Layout";
 import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import { GraduationCap, UserRoundPlus, Users } from "lucide-react";
-import { toast } from "sonner";
+import { Link } from "react-router-dom";
+import { UserRoundPlus, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Toaster } from "@/components/ui/sonner";
 import { apiClient } from "./apiClient";
-import { EmptyState, ErrorBanner, Notice, PageHeader } from "@/components/page";
+import { EmptyState, ErrorBanner, PageHeader } from "@/components/page";
+import DeskTable, { TwoLines } from "@/components/DeskTable";
+import { DESK, useMinWidth } from "./useMinWidth";
+import { ROLE_LABEL } from "./roleTabs";
+import { done } from "./done";
 import { plural, serverMessage } from "@/lib/format";
 import { MicroLabel } from "@/components/panel";
 
@@ -44,7 +46,7 @@ function MemberCard({ member }) {
             <div className="min-w-0 flex-1">
                 {/* the whole card opens their page */}
                 <Link to={`/members/${member.id}`}
-                    className="block truncate font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring">
+                    className="[overflow-wrap:anywhere] font-medium text-foreground outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring">
                     {member.name}
                 </Link>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">{member.email}</p>
@@ -53,8 +55,16 @@ function MemberCard({ member }) {
     );
 }
 
+const COLUMNS = [
+    { key: "name", label: "Membre", width: "minmax(0,2fr)", cell: (m) => (
+        <span className="flex items-center gap-3"><Avatar name={m.name} /><span className="min-w-0"><TwoLines strong main={m.name} sub={m.email} /></span></span>
+    ) },
+    { key: "role", label: "Rôle", width: "minmax(0,1fr)", cell: (m) => ROLE_LABEL[m.role] ?? m.role },
+    { key: "password", label: "Mot de passe", width: "minmax(0,1fr)", cell: (m) => (m.passwordSetBySelf ? "Choisi par le membre" : "Donné à la création") },
+];
+
 const CardsSkeleton = () => (
-    <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Chargement">
+    <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" role="status" aria-label="Chargement">
         {[0, 1, 2].map((i) => (
             <li key={i} className="h-[74px] animate-pulse rounded-md border border-border bg-card" style={{ animationDelay: `${i * 120}ms` }} />
         ))}
@@ -119,7 +129,7 @@ function CreatePanel({ onCreated }) {
 
     return (
         <form onSubmit={submit} noValidate className="space-y-4 px-4">
-            <p className="text-sm text-muted-foreground">Un assistant gère les documents, les tests et les corrigés, et voit les résultats.</p>
+            <p className="text-sm text-muted-foreground">Un assistant gère les documents, les tests et les corrigés, et voit les résultats. Les comptes étudiants, eux, sont créés par l'administrateur de la plateforme.</p>
             <div className="grid grid-cols-2 gap-3">
                 {field("firstName", "Prénom", <input {...described("firstName")} className={inputClass} value={form.firstName} onChange={set("firstName")} autoComplete="off" />)}
                 {field("lastName", "Nom", <input {...described("lastName")} className={inputClass} value={form.lastName} onChange={set("lastName")} autoComplete="off" />)}
@@ -147,7 +157,7 @@ function Group({ title, members }) {
     return (
         <section className="mt-6">
             <MicroLabel as="h2" className="mb-2">{title} · {members.length}</MicroLabel>
-            <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {members.map((member) => <MemberCard key={member.id} member={member} />)}
             </ul>
         </section>
@@ -159,7 +169,7 @@ const Members = () => {
     const [attempt, setAttempt] = useState(0);
     const [loadError, setLoadError] = useState(null);
     const [creating, setCreating] = useState(false);
-    const notice = useLocation().state?.notice;
+    const desk = useMinWidth(DESK);
 
     // attempt: bumped by Retry and after a creation to run this again
     useEffect(() => {
@@ -177,7 +187,7 @@ const Members = () => {
     const created = (member) => {
         setCreating(false);
         setAttempt((n) => n + 1);
-        toast.success(`Compte créé pour ${member.name}`, { description: `Il peut se connecter avec ${member.email}.` });
+        done(`Compte créé pour ${member.name}`, { description: `Il peut se connecter avec ${member.email}.` });
     };
 
     const loading = data === null;
@@ -186,17 +196,13 @@ const Members = () => {
     const assistants = members.filter((m) => m.role === "ASSISTANT");
 
     return (
-    <Layout active="members" wide>
-        <div className="flex flex-wrap items-end justify-between gap-4">
-            <PageHeader title="Membres"
-                subtitle={data?.formation ? `Les assistants et les étudiants de « ${data.formation} ».` : "Les assistants et les étudiants de votre formation."} />
-            <Button size="sm" onClick={() => setCreating(true)} disabled={loading}>
+    <Layout active="members">
+        <PageHeader page="members" title="Membres"
+            subtitle={data?.formation ? `Les assistants et les étudiants de « ${data.formation} ».` : "Les assistants et les étudiants de votre formation."}>
+            <Button onClick={() => setCreating(true)} disabled={loading}>
                 <UserRoundPlus aria-hidden="true" /> Nouvel assistant
             </Button>
-        </div>
-
-        {notice && <Notice>{notice}</Notice>}
-        <p className="mt-3 text-sm text-muted-foreground">Les comptes étudiants sont créés par l'administrateur de la plateforme, qui les rattache à votre formation.</p>
+        </PageHeader>
 
         <div className="mt-6">
             {loading && <CardsSkeleton />}
@@ -206,21 +212,22 @@ const Members = () => {
                     hint="Vos étudiants apparaîtront ici dès que l'administrateur aura créé leurs comptes." />
             )}
         </div>
-        {!loading && !loadError && (
+        {!loading && !loadError && members.length > 0 && (desk ? (
+            <>
+                <p className="mb-3 text-sm text-muted-foreground">
+                    {assistants.length} {plural(assistants.length, "assistant")} · {students.length} {plural(students.length, "étudiant")}
+                </p>
+                <DeskTable label="Membres" columns={COLUMNS} rows={[...assistants, ...students]} keyOf={(m) => m.id} to={(m) => `/members/${m.id}`} />
+            </>
+        ) : (
             <>
                 <Group title={`${plural(assistants.length, "Assistant")}`} members={assistants} />
                 <Group title={`${plural(students.length, "Étudiant")}`} members={students} />
-                {students.length > 0 && (
-                    <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <GraduationCap className="size-3.5" aria-hidden="true" />
-                        {students.length} {plural(students.length, "étudiant")} dans la formation
-                    </p>
-                )}
             </>
-        )}
+        ))}
 
         <Sheet open={creating} onOpenChange={setCreating}>
-            <SheetContent className="gap-0 overflow-y-auto font-ui sm:max-w-md">
+            <SheetContent className="w-full gap-0 overflow-y-auto font-ui sm:max-w-md">
                 <SheetHeader className="mb-2">
                     <SheetTitle>Nouvel assistant</SheetTitle>
                     <SheetDescription>Un compte assistant dans votre formation.</SheetDescription>
@@ -228,8 +235,6 @@ const Members = () => {
                 {creating && <CreatePanel onCreated={created} />}
             </SheetContent>
         </Sheet>
-
-        <Toaster position="bottom-right" visibleToasts={3} />
     </Layout>)
 }
 

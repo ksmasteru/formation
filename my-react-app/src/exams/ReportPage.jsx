@@ -4,11 +4,11 @@
 // (/entrainement/:examId/:attemptId/rapport), and a student's answers for the trainer
 // (/resultats/:id/:studentId). The student downloads their own as a PDF (D-67).
 import { useCallback, useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Download, Dumbbell, LoaderCircle } from "lucide-react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Download, Dumbbell, LoaderCircle } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { ErrorBanner, ListSkeleton } from "../components/page";
+import { BackLink, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { PdfButton, ReportView } from "../components/exam";
 import { dateTime, download } from "../lib/exams";
@@ -72,24 +72,17 @@ export default function ReportPage({ kind = "submission" }) {
     const graded = report?.attempt?.status === "GRADED";
     return (
         <Layout active={kind === "staff" ? (from ? "students" : "results") : kind === "practice" ? "practice" : "exams"}>
-            <Link to={back.to} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-                <ArrowLeft className="size-4" aria-hidden="true" />{back.label}
-            </Link>
+            <BackLink to={back.to}>{back.label}</BackLink>
             {error && <div className="mt-4"><ErrorBanner message={error} onRetry={load} /></div>}
             {!report && !error && <div className="mt-4"><ListSkeleton /></div>}
             {report && (
                 <>
-                    <header className="mt-3">
-                        <p className="text-xs font-medium uppercase tracking-wide text-primary">
-                            {kind === "practice" ? (onMistakes ? "Entraînement corrigé · mes erreurs" : "Entraînement corrigé")
-                                : kind === "staff" ? "Copie de l'étudiant" : "Examen corrigé"}
-                        </p>
-                        <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{report.title}</h1>
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {graded ? `Corrigé le ${dateTime(report.attempt.gradedAt)}`
-                                : `Envoyée le ${dateTime(report.attempt.submittedAt)} · corrigée dès la publication du corrigé.`}
-                        </p>
-                    </header>
+                    <PageHeader page={kind === "staff" ? (from ? "students" : "results") : kind === "practice" ? "practice" : "exams"} title={report.title}
+                        subtitle={kind === "staff"
+                            ? (graded ? `La copie de l'étudiant, corrigée le ${dateTime(report.attempt.gradedAt)}.`
+                                : `La copie de l'étudiant, envoyée le ${dateTime(report.attempt.submittedAt)} ; corrigée dès la publication du corrigé.`)
+                            : kind === "practice" ? `Entraînement${onMistakes ? " sur vos erreurs" : ""}, corrigé le ${dateTime(report.attempt.gradedAt)}.`
+                            : `Examen corrigé le ${dateTime(report.attempt.gradedAt)}.`} />
                     <div className="mt-5">
                         <ReportView report={report} actions={
                             <>

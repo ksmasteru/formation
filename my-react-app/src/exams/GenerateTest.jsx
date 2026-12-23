@@ -11,11 +11,11 @@
 //   generate → POST /api/v1/bank/generate   { title, answeredOnly, picks: [{ themeId, count }], platformPicks: [{ branch, count }] }
 //                                            or { title, answeredOnly, mixed: { branches: [{ branch, themeIds, platform, count }] } } → the draft
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Globe, LoaderCircle, Shuffle } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Globe, LoaderCircle, Shuffle } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
+import { BackLink, ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { BRANCHES, BRANCH_LABEL } from "../lib/themes";
 import { plural, serverMessage } from "../lib/format";
@@ -131,14 +131,14 @@ export default function GenerateTest() {
     };
 
     return (
-        <Layout active="tests" wide>
-            <Link to="/tests/banque" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Banque de questions</Link>
-            <PageHeader title="Générer un test" subtitle="Choisissez combien de questions tirer au hasard dans chaque thème : le test est créé en brouillon, à vérifier puis publier." />
+        <Layout active="tests">
+            <BackLink to="/tests/banque">Banque de questions</BackLink>
+            <PageHeader page="tests" title="Générer un test" subtitle="Des questions tirées au hasard dans vos thèmes, dans un brouillon à vérifier avant de le publier." />
             {!bank && !error && <div className="mt-6"><ListSkeleton /></div>}
             {error && <div className="mt-6"><ErrorBanner message={error} /></div>}
             {bank && (
                 <form onSubmit={generate} className="mt-6 space-y-5">
-                    <div className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-end">
+                    <div className="grid grid-cols-1 gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[1fr_auto] sm:items-end">
                         <label className="block text-sm">
                             <span className="text-muted-foreground">Titre du test</span>
                             <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} placeholder="Révision pharmacologie et législation"
@@ -179,7 +179,7 @@ export default function GenerateTest() {
                     )}
 
                     {bank.themes.length === 0 && !withPlatform && <p className="text-sm text-muted-foreground">La banque n'a pas encore de question classée par thème.</p>}
-                    {BRANCHES.map((b) => {
+                    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2 xl:items-start">{BRANCHES.map((b) => {
                         const themes = bank.themes.filter((t) => t.branch === b);
                         const showPlatform = withPlatform && platformOf(b).questions > 0;
                         if (themes.length === 0 && !showPlatform) return null;
@@ -204,14 +204,18 @@ export default function GenerateTest() {
                                             <label className={`flex items-center gap-3 px-4 py-2.5 ${available(t) === 0 ? "opacity-50" : "cursor-pointer hover:bg-accent"}`}>
                                                 <input type="checkbox" className="size-4 accent-primary" checked={mixedIds.includes(t.themeId)}
                                                     disabled={available(t) === 0} onChange={() => toggle(t.themeId)} />
-                                                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{t.name}</span>
-                                                <span className="text-xs text-muted-foreground">{available(t)} {plural(available(t), "disponible")}</span>
+                                                <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+                                                    <span className="[overflow-wrap:anywhere] min-w-0 text-sm text-foreground sm:flex-1">{t.name}</span>
+                                                    <span className="text-xs text-muted-foreground">{available(t)} {plural(available(t), "disponible")}</span>
+                                                </span>
                                             </label>
                                         </li>
                                     ) : (
                                         <li key={t.themeId} className="flex items-center gap-3 px-4 py-2.5">
-                                            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{t.name}</span>
-                                            <span className="text-xs text-muted-foreground">{available(t)} {plural(available(t), "disponible")}</span>
+                                            <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-3">
+                                                <span className="[overflow-wrap:anywhere] min-w-0 text-sm text-foreground sm:flex-1">{t.name}</span>
+                                                <span className="text-xs text-muted-foreground">{available(t)} {plural(available(t), "disponible")}</span>
+                                            </span>
                                             <input type="number" min={0} max={available(t)} value={counts[t.themeId] ?? 0} disabled={available(t) === 0}
                                                 onChange={(e) => setCounts((c) => ({ ...c, [t.themeId]: Math.max(0, Math.min(available(t), Number(e.target.value) || 0)) }))}
                                                 aria-label={`Questions de ${t.name}`} className={countField} />
@@ -233,9 +237,9 @@ export default function GenerateTest() {
                                 ))}
                             </section>
                         );
-                    })}
+                    })}</div>
 
-                    <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-end gap-3 rounded-lg border bg-background/95 p-2 shadow-md backdrop-blur">
+                    <div className="sticky-actions flex flex-wrap items-center justify-end gap-3 rounded-lg border bg-background/95 p-2 shadow-md backdrop-blur">
                         <span className="mr-auto px-1 text-sm text-foreground">
                             {total} {plural(total, "question")}
                             {totals.filter(([, c]) => c > 0).map(([b, c]) => ` · ${BRANCH_LABEL[b]} ${c}`).join("")}

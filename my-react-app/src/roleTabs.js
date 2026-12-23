@@ -15,7 +15,7 @@ export const ROLE_LABEL = {
 };
 
 // keyed by the `active` value each page passes to <Layout>
-// soon: shown in the sidebar as a coming page, not a link
+// short: the name in the phone's bar, when the full one doesn't fit in its pill (PhoneNav.jsx)
 export const NAV_LINKS = {
   // the courses to download, by branch and theme (D-61)
   courses:     { to: "/cours",        label: "Cours",           icon: BookOpen },
@@ -23,7 +23,7 @@ export const NAV_LINKS = {
   upload:      { to: "/upload",       label: "Importer",        icon: FileUp },
   ask:         { to: "/ask",          label: "Assistant",       icon: MessageSquareText },
   members:     { to: "/members",      label: "Membres",         icon: Users },
-  // messages to the whole formation (D-63); students reach the page from the bell
+  // messages to the whole formation (D-63); students reach the page from the notifications
   announcements: { to: "/annonces",   label: "Annonces",        icon: Megaphone },
   formations:  { to: "/formations",   label: "Formations",      icon: Building2 },
   // the students' exam tabs (DESIGN.md rule 12)
@@ -35,11 +35,12 @@ export const NAV_LINKS = {
   // the tests sent by the students: pick one, its stats, then each student's copy
   results:     { to: "/resultats",    label: "Tests",           icon: ClipboardCheck },
   // uploading a test and its answers, checking them, publishing
-  tests:       { to: "/tests",        label: "Importer des tests", icon: ClipboardPlus },
+  tests:       { to: "/tests",        label: "Importer des tests", short: "Importer tests", icon: ClipboardPlus },
   // each student's tests and answers (D-58)
   students:    { to: "/etudiants",    label: "Étudiants",       icon: GraduationCap },
 };
 
+// ordered by use: a phone shows the first four, then « Plus » (all five of a student's)
 export const ROLE_TABS = {
   // the platform owner works on the formations only, never inside one
   SUPER_ADMIN: ["formations"],
@@ -50,13 +51,10 @@ export const ROLE_TABS = {
   STUDENT: ["exams", "practice", "progress", "courses", "search"],
 };
 
-// the roles that get the intranet's sidebar; the others keep the top bar
-export const SIDEBAR_ROLES = ["OWNER", "ASSISTANT"];
-
-// how the sidebar groups a role's links; a link outside every section is left out
+// how the left menu groups a role's links; a link outside every section is left out
 export const NAV_SECTIONS = [
-  { title: "Examens",        pages: ["dashboard", "results", "students", "tests"] },
-  { title: "Formation",      pages: ["announcements", "members"] },
+  { title: "Examens",        pages: ["dashboard", "results", "students", "tests", "exams", "practice", "progress"] },
+  { title: "Formation",      pages: ["announcements", "members", "formations"] },
   { title: "Documents",      pages: ["courses", "search", "ask", "upload"] },
 ];
 
@@ -68,7 +66,7 @@ export const LOCKED_ROLES = ["STUDENT"];
 
 // whether `role` may be on `path`: one of its links, or a page under one ("/forms/…").
 // "Mon compte" (/compte) is everyone's: it has no link in the tabs, only the header's icon. So is
-// "Annonces" (/annonces): students reach it from the bell, their bottom bar being full.
+// "Annonces" (/annonces): students reach it from the notifications, their phone bar being full.
 // /bienvenue is where a student chooses a password after a login link
 export const canOpen = (role, path) =>
   !LOCKED_ROLES.includes(role) || path === "/compte" || path === "/bienvenue" || path === "/annonces" ||

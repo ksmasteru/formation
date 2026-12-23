@@ -22,12 +22,12 @@ export default function ProgressPage() {
     const practised = progress?.rows.reduce((n, r) => n + r.practiceCount, 0) ?? 0;
     return (
         <Layout active="progress">
-            <PageHeader title="Ma progression" subtitle="Vos notes officielles et vos entraînements, test par test." />
+            <PageHeader page="progress" title="Ma progression" subtitle="Vos notes officielles et vos entraînements, test par test." />
             {error && <div className="mt-4"><ErrorBanner message={error} onRetry={load} /></div>}
             {!progress && !error && <div className="mt-4"><ListSkeleton /></div>}
             {progress && (
                 <>
-                    <div className="mt-5 grid grid-cols-3 gap-2">
+                    <div className="mt-5 grid max-w-3xl grid-cols-3 gap-2">
                         <StatTile label="Moyenne officielle" value={progress.averagePercent == null ? "—" : `${Math.round(progress.averagePercent)} %`} />
                         <StatTile label="Tests corrigés" value={`${progress.graded}/${progress.exams}`} />
                         <StatTile label="Entraînements" value={practised} />
@@ -35,7 +35,7 @@ export default function ProgressPage() {
                     {progress.exams === 0 && (
                         <div className="mt-5"><EmptyState icon={<TrendingUp className="size-5" />} title="Pas encore de note" hint="Vos notes apparaîtront ici après votre premier examen corrigé." /></div>
                     )}
-                    <div className="mt-5 space-y-3">
+                    <div className="mt-5 grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-start">
                         {progress.rows.map((r) => {
                             const s = r.submission;
                             const graded = s?.status === "GRADED";
@@ -43,7 +43,7 @@ export default function ProgressPage() {
                                 <article key={r.examId} className="rounded-lg border bg-card p-4">
                                     <div className="flex items-start justify-between gap-3">
                                         <div className="min-w-0">
-                                            <p className="truncate font-medium text-foreground">{r.title}</p>
+                                            <p className="[overflow-wrap:anywhere] font-medium text-foreground">{r.title}</p>
                                             <div className="mt-1 text-xs text-muted-foreground">
                                                 {graded ? <>Note officielle <Score score={s.score} total={s.total} className="text-xs" /></>
                                                     : <Pill tone={!s ? "primary" : s.status === "SUBMITTED" ? "neutral" : "warn"}>

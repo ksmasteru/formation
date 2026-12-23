@@ -1,6 +1,7 @@
 // Answering an exam (DESIGN.md rules 2, 4, 5; §4.3): the official submission (/examens/:id) or a
 // practice attempt (/entrainement/:examId/:attemptId). One card per question, every change autosaved,
-// a sticky progress bar and a question navigator. At the end of the exam, "Envoyer mes réponses"
+// a sticky progress bar and a question navigator; on a computer they stay beside the questions, with the
+// end of the exam (DESIGN D-76). At the end of the exam, "Envoyer mes réponses"
 // (D-57): the copy is frozen, the trainer sees it, and it is graded with the key (at once if it is
 // published). A practice attempt ends with "Me corriger". In both, once the key is published, each
 // question can be corrected on its own ("Corriger", D-69: its answer shown, the question then locked
@@ -10,10 +11,11 @@ import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { CircleCheck, Eye, Grid3x3, LoaderCircle, Send, TriangleAlert } from "lucide-react";
 import Layout from "../Layout";
 import { apiClient } from "../apiClient";
-import { ErrorBanner, ListSkeleton } from "../components/page";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ErrorBanner, ListSkeleton, PageHeader } from "../components/page";
 import { QuestionCard } from "../components/exam";
+import { DESK, useMinWidth } from "../useMinWidth";
 import { dateTime, useAutosave } from "../lib/exams";
 import { plural, serverMessage } from "../lib/format";
 
@@ -22,6 +24,7 @@ export default function AttemptPage({ practice = false }) {
     const examId = practice ? params.examId : params.id;
     const attemptId = params.attemptId;
     const navigate = useNavigate();
+    const desk = useMinWidth(DESK);
     const [exam, setExam] = useState(null);
     const [answers, setAnswers] = useState(null);
     const [graded, setGraded] = useState(false);
@@ -126,119 +129,139 @@ export default function AttemptPage({ practice = false }) {
     };
 
     if (graded) return <Navigate to={reportPath} replace />;
+
+    const title = `${practice ? "Entraînement" : "Examen"}${questionNos ? " sur vos erreurs" : ""}`;
+    const progress = (
+        <div className="h-1.5 overflow-hidden rounded-full bg-foreground/[0.07]">
+            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${total ? (100 * answered) / total : 0}%` }} />
+        </div>
+    );
+    const count = <span className="font-medium text-foreground">{answered}/{total} {plural(answered, "répondue")}</span>;
+    // every question's number, filled once it is answered: a click goes to it
+    const numbers = (className) => (
+        <div className={`grid gap-2 ${className}`}>
+            {questions.map((q) => (
+                <a key={q.no} href={`#q${q.no}`} onClick={() => setNavOpen(false)} aria-label={`Question ${q.no}${answers[q.no] ? ", répondue" : ""}`}
+                    className={`flex h-10 items-center justify-center rounded-md border font-data text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        answers[q.no] ? "border-primary bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"}`}>
+                    {q.no}
+                </a>
+            ))}
+        </div>
+    );
+    // the end: the official submission is sent, a practice attempt corrected
+    const finish = sentAt ? null : !practice ? (
+        <section className="rounded-lg border bg-card p-4">
+            <h2 className="font-semibold text-foreground">Fin de l'examen</h2>
+            <p className="mt-1 text-sm text-foreground">
+                {answered}/{total} {plural(answered, "réponse")}
+                {blank > 0 ? ` · ${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : " · toutes les questions ont une réponse."}
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+                Une fois envoyées, vos réponses ne pourront plus changer et votre formateur les verra. Cette note sera votre note officielle.
+            </p>
+            <Button className="mt-3 w-full sm:w-auto xl:w-full" onClick={send} disabled={grading}>
+                {grading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
+                Envoyer mes réponses
+            </Button>
+        </section>
+    ) : (
+        <section className="rounded-lg border bg-card p-4">
+            {exam?.keyPublished ? (
+                <>
+                    <p className="text-sm text-foreground">
+                        {blank > 0 ? `${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : "Toutes les questions ont une réponse."}
+                    </p>
+                    <p className="mt-1 text-sm text-muted-foreground">La note s'affiche avec le détail de vos erreurs.</p>
+                    <Button className="mt-3 w-full sm:w-auto xl:w-full" onClick={grade} disabled={grading}>
+                        {grading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
+                        Me corriger
+                    </Button>
+                </>
+            ) : (
+                <p className="flex items-start gap-2 text-sm text-muted-foreground">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
+                    Le corrigé n'est pas encore publié par votre formateur. Vos réponses sont enregistrées : revenez pour « Me corriger » dès qu'il le sera.
+                </p>
+            )}
+        </section>
+    );
+
     return (
         <Layout active={practice ? "practice" : "exams"}>
-            {error && <ErrorBanner message={error} onRetry={load} />}
+            {error && <div className="mb-4"><ErrorBanner message={error} onRetry={load} /></div>}
             {!exam && !error && <ListSkeleton />}
             {exam && answers && (
                 <>
-                    <header>
-                        <p className="text-xs font-medium uppercase tracking-wide text-primary">
-                            {!practice ? "Examen" : questionNos ? "Entraînement · mes erreurs" : "Entraînement"}
+                    <PageHeader page={practice ? "practice" : "exams"} title={exam.title}
+                        subtitle={`${title} : plusieurs réponses possibles par question, enregistrées toutes seules${practice || sentAt ? "." : " ; envoyez-les à la fin."}`} />
+                    {questionNos && (
+                        <p className="mt-2 text-sm text-foreground">
+                            Seulement les {total} {plural(total, "question")} que vous aviez {total > 1 ? "manquées" : "manquée"} à votre dernière correction.
                         </p>
-                        <h1 className="mt-1 text-xl font-semibold tracking-tight text-foreground">{exam.title}</h1>
-                        {questionNos && (
-                            <p className="mt-1 text-sm text-foreground">
-                                Seulement les {total} {plural(total, "question")} que vous aviez {total > 1 ? "manquées" : "manquée"} à votre dernière correction.
-                            </p>
-                        )}
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            Plusieurs réponses possibles par question. Vos réponses s'enregistrent toutes seules{practice ? "." : " ; envoyez-les à la fin."}
-                        </p>
-                        {sentAt && (
-                            <p className="mt-3 flex items-start gap-2 rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-sm text-foreground">
-                                <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+                    )}
+                    {sentAt && (
+                        <p className="mt-3 flex max-w-4xl items-start gap-2 rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-sm text-foreground">
+                            <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+                            <span>
                                 Copie envoyée le {dateTime(sentAt)}. Votre formateur la voit ; votre note et les bonnes réponses
                                 s'afficheront ici {exam.resultsAt ? `le ${dateTime(exam.resultsAt)}` : "à la publication des résultats"}.
-                            </p>
-                        )}
-                    </header>
-
-                    {/* sticky progress */}
-                    <div className="sticky top-14 z-10 -mx-4 mt-4 border-b bg-background/95 px-4 py-2 backdrop-blur max-sm:top-0">
-                        <div className="flex items-center justify-between gap-3 text-sm">
-                            <span className="font-medium text-foreground">{answered}/{total} {plural(answered, "répondue")}</span>
-                            <span className="flex items-center gap-3">
-                                {!sentAt && <SaveState state={autosave.state} />}
-                                <Button variant="ghost" size="sm" onClick={() => setNavOpen(true)}><Grid3x3 aria-hidden="true" />Questions</Button>
                             </span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-foreground/[0.07]">
-                            <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${total ? (100 * answered) / total : 0}%` }} />
-                        </div>
-                    </div>
-
-                    <div className="mt-4 space-y-4">
-                        {questions.map((q) => {
-                            const value = answers[q.no] ?? "";
-                            const c = corrections[q.no];
-                            if (locked(c))
-                                return <QuestionCard key={q.no} id={`q${q.no}`} mode="report" question={q} value={value}
-                                    correct={c.correct ?? ""} cancelled={c.cancelled} outcome={outcomeOf(value, c)} />;
-                            const action = sentAt || !exam.keyPublished ? null : c ? (
-                                <span className="text-xs text-muted-foreground">Pas de réponse au corrigé</span>
-                            ) : (
-                                <Button variant="outline" size="xs" onClick={() => correctOne(q.no)} disabled={checking === q.no}
-                                    aria-label={`Corriger la question ${q.no}`}>
-                                    {checking === q.no ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                                    Corriger
-                                </Button>
-                            );
-                            return <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={value} disabled={Boolean(sentAt)}
-                                onChange={(letters) => change(String(q.no), letters)} action={action} />;
-                        })}
-                    </div>
-
-                    {/* the end of the exam: send it (the official submission) */}
-                    {!practice && !sentAt && (
-                        <section className="mt-6 rounded-lg border bg-card p-4">
-                            <h2 className="font-semibold text-foreground">Fin de l'examen</h2>
-                            <p className="mt-1 text-sm text-foreground">
-                                {answered}/{total} {plural(answered, "réponse")}
-                                {blank > 0 ? ` · ${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : " · toutes les questions ont une réponse."}
-                            </p>
-                            <p className="mt-1 text-sm text-muted-foreground">
-                                Une fois envoyées, vos réponses ne pourront plus changer et votre formateur les verra. Cette note sera votre note officielle.
-                            </p>
-                            <Button className="mt-3 w-full sm:w-auto" onClick={send} disabled={grading}>
-                                {grading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Send aria-hidden="true" />}
-                                Envoyer mes réponses
-                            </Button>
-                        </section>
+                        </p>
                     )}
 
-                    {practice && <section className="mt-6 rounded-lg border bg-card p-4">
-                        {exam.keyPublished ? (
-                            <>
-                                <p className="text-sm text-foreground">
-                                    {blank > 0 ? `${blank} ${plural(blank, "question")} sans réponse : elles compteront fausses.` : "Toutes les questions ont une réponse."}
-                                </p>
-                                <p className="mt-1 text-sm text-muted-foreground">La note s'affiche avec le détail de vos erreurs.</p>
-                                <Button className="mt-3 w-full sm:w-auto" onClick={grade} disabled={grading}>
-                                    {grading ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
-                                    Me corriger
-                                </Button>
-                            </>
-                        ) : (
-                            <p className="flex items-start gap-2 text-sm text-muted-foreground">
-                                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
-                                Le corrigé n'est pas encore publié par votre formateur. Vos réponses sont enregistrées : revenez pour « Me corriger » dès qu'il le sera.
-                            </p>
-                        )}
-                    </section>}
-
-                    <Sheet open={navOpen} onOpenChange={setNavOpen}>
-                        <SheetContent side="bottom" className="max-h-[70vh]">
-                            <SheetHeader><SheetTitle>Aller à une question</SheetTitle></SheetHeader>
-                            <div className="grid grid-cols-6 gap-2 overflow-y-auto px-4 pb-6 sm:grid-cols-10">
-                                {questions.map((q) => (
-                                    <a key={q.no} href={`#q${q.no}`} onClick={() => setNavOpen(false)}
-                                        className={`flex h-10 items-center justify-center rounded-md border font-data text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                            answers[q.no] ? "border-primary bg-primary text-primary-foreground" : "text-foreground hover:bg-accent"}`}>
-                                        {q.no}
-                                    </a>
-                                ))}
+                    {/* under the header (4rem) while the questions go by */}
+                    {!desk && (
+                        <div className="sticky top-16 z-10 -mx-4 mt-4 border-b bg-background/95 px-4 py-2 backdrop-blur sm:-mx-6 sm:px-6">
+                            <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
+                                {count}
+                                <span className="flex items-center gap-3">
+                                    {!sentAt && <SaveState state={autosave.state} />}
+                                    <Button variant="ghost" size="sm" onClick={() => setNavOpen(true)}><Grid3x3 aria-hidden="true" />Questions</Button>
+                                </span>
                             </div>
+                            {progress}
+                        </div>
+                    )}
+
+                    <div className="mt-4 xl:mt-6 xl:grid xl:grid-cols-[minmax(0,56rem)_22rem] xl:items-start xl:gap-8">
+                        <div className="min-w-0 space-y-4">
+                            {questions.map((q) => {
+                                const value = answers[q.no] ?? "";
+                                const c = corrections[q.no];
+                                if (locked(c))
+                                    return <QuestionCard key={q.no} id={`q${q.no}`} mode="report" question={q} value={value}
+                                        correct={c.correct ?? ""} cancelled={c.cancelled} outcome={outcomeOf(value, c)} />;
+                                const action = sentAt || !exam.keyPublished ? null : c ? (
+                                    <span className="text-xs text-muted-foreground">Pas de réponse au corrigé</span>
+                                ) : (
+                                    <Button variant="outline" size="xs" onClick={() => correctOne(q.no)} disabled={checking === q.no}
+                                        aria-label={`Corriger la question ${q.no}`}>
+                                        {checking === q.no ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                                        Corriger
+                                    </Button>
+                                );
+                                return <QuestionCard key={q.no} id={`q${q.no}`} question={q} value={value} disabled={Boolean(sentAt)}
+                                    onChange={(letters) => change(String(q.no), letters)} action={action} />;
+                            })}
+                        </div>
+                        {/* a computer keeps where they are and what is left to do beside the questions */}
+                        {desk ? (
+                            <aside className="sticky top-20 max-h-[calc(100vh-6rem)] space-y-4 overflow-y-auto">
+                                <section className="rounded-lg border bg-card p-4" aria-label="Questions">
+                                    <div className="mb-2 flex items-center justify-between gap-3 text-sm">{count}{!sentAt && <SaveState state={autosave.state} />}</div>
+                                    {progress}
+                                    {numbers("mt-4 grid-cols-6")}
+                                </section>
+                                {finish}
+                            </aside>
+                        ) : finish && <div className="mt-6">{finish}</div>}
+                    </div>
+
+                    <Sheet open={navOpen && !desk} onOpenChange={setNavOpen}>
+                        <SheetContent side="bottom" className="max-h-[70vh] font-ui">
+                            <SheetHeader><SheetTitle>Aller à une question</SheetTitle></SheetHeader>
+                            {numbers("grid-cols-6 overflow-y-auto px-4 pb-6 sm:grid-cols-10")}
                         </SheetContent>
                     </Sheet>
                 </>
